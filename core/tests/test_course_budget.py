@@ -254,6 +254,7 @@ def test_guarded_borrow_needs_another_successful_branch(tmp_path):
     ctx.cfg["operators"]["retrospect"]["min_steps"] = 10
     assert ctrl.choose(build_state(ctx), reserve=False)[0].action == "draft"
     mk(ctx.tree, "draft", ctx.tree.root, score=.75)
+    ctrl.turn = ctx.cfg["control"]["adaptive"]["explore_every"] - 1
     choice, _ = ctrl.choose(build_state(ctx), reserve=False)
     assert choice.action == "borrow" and choice.parent.branch_id == best.branch_id
 
