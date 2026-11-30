@@ -155,6 +155,8 @@ def main():
     parser.add_argument('--config')  # Accepted for the launcher contract; no runtime starts.
     parser.add_argument('--mode', default='single',
                         choices=['single', 'ensemble', 'partial', 'novalid', 'no_valid', 'summaryconflict'])
+    for flag in ('--time-limit-secs', '--num-gpus', '--num-cpus', '--parallel', '--max-steps', '--keep-artifacts-top-k'):
+        parser.add_argument(flag, type=int)
     args = parser.parse_args()
     return build(args.task_dir, args.output_dir, args.mode, args.seed)
 

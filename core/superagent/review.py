@@ -125,7 +125,7 @@ def review(ctx: RunContext, node: Node) -> ReviewOutcome:
                                          initial_effort=effort, extra_check=check,
                                          expanded=effort not in (None, "off"),
                                          resume_key=sig,
-                                         max_attempts=min(rc["max_attempts"], ctx.cfg["llm"]["json_max_attempts"]))
+                                         max_attempts=min(rc["max_attempts"], ctx.cfg["llm"]["json_max_attempts"], 2 if ctx.flags.get("course") else rc["max_attempts"]))
     except StructuredOutputError as exc:
         return ReviewOutcome(False, None, f"review call failed: {exc}")
     if ledger:

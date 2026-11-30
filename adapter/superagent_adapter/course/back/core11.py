@@ -5,19 +5,15 @@ import math
 from pathlib import Path
 import shutil
 
-from ..common import finite_number, inside_file, read_csv, read_json, validate_predictions
+from ..common import class_label, valid_score, finite_number, inside_file, read_csv, read_json, validate_predictions
 
 
 def _component(value):
     return isinstance(value, str) and value not in ('', '.', '..') and not any(c in value for c in '/\\:')
 
 
-def _accuracy(value):
-    return finite_number(value) and 0 <= value <= 1
-
-
 def _same_score(actual, expected):
-    return _accuracy(actual) and _accuracy(expected) and abs(actual - expected) <= 1e-12
+    return finite_number(actual) and finite_number(expected) and abs(actual - expected) <= 1e-12
 
 
 def _plain_tree(source, destination):
@@ -49,28 +45,28 @@ def _copy_member_artifacts(core, member_dir, node, destination):
     return any(p.is_file() for p in destination.rglob('*'))
 
 
-def _validate_best(core, status, sample, target, classes):
+def _validate_best(core, status, sample, target, classes, metric):
     node, score = status.get('best_node_id'), status.get('best_score')
-    if not _component(node) or not _accuracy(score):
-        raise ValueError('Core 1.1 requires a valid best node and accuracy')
+    if not _component(node) or not valid_score(score, metric):
+        raise ValueError('Core 1.1 requires a valid best node and score')
     meta = read_json(inside_file(core, 'best/score.json'))
     if not isinstance(meta, dict) or meta.get('node_id') != node or not _same_score(meta.get('score'), score):
         raise ValueError('Best score.json disagrees with status')
-    if meta.get('higher_is_better') is not True:
-        raise ValueError('Best score direction must maximize accuracy')
+    if meta.get('higher_is_better') is not (metric != 'log_loss'):
+        raise ValueError('Best score direction disagrees with the task metric')
     if not inside_file(core, 'best/solution.py').read_text(encoding='utf-8').strip():
         raise ValueError('Missing best full solution script')
     pred = validate_predictions(inside_file(core, 'best/predictions.csv'), sample, target, classes)
     return node, score, pred
 
 
-def collect_core11(core, destination, status, partial, sample, target, classes):
+def collect_core11(core, destination, status, partial, sample, target, classes, metric='accuracy'):
     """Return verified selected-result metadata, model presence and delivery mode.
 
     Only an interrupted/failed run that never wrote final/ may yield best_partial.
     A malformed final result is never silently replaced by a different candidate.
     """
-    best_node, best_score, best_pred = _validate_best(core, status, sample, target, classes)
+    best_node, best_score, best_pred = _validate_best(core, status, sample, target, classes, metric)
     final = core / 'final'
     if not final.exists() and not final.is_symlink():
         if not partial or status.get('final_available') is not False:
@@ -79,7 +75,7 @@ def collect_core11(core, destination, status, partial, sample, target, classes):
         shutil.copyfile(core / 'best/predictions.csv', destination / 'predictions.csv')
         models = destination / 'best/artifacts'
         present = models.is_dir() and any(p.is_file() for p in models.rglob('*'))
-        return {'source': 'best_partial', 'kind': 'single', 'method': 'single', 'metric': 'accuracy',
+        return {'source': 'best_partial', 'kind': 'single', 'method': 'single', 'metric': metric,
                 'validation_score': best_score, 'node_ids': [best_node],
                 'reason': 'Core stopped before finalization; retained its best validated single result'}, present, 'full_script'
 
@@ -94,21 +90,21 @@ def collect_core11(core, destination, status, partial, sample, target, classes):
     for key in ('kind', 'method', 'metric'):
         if 'final_' + key not in status or status['final_' + key] != source.get(key):
             raise ValueError('Final source disagrees with status: ' + key)
-    if source.get('metric') not in (None, 'accuracy'):
-        raise ValueError('Final selection metric disagrees with course accuracy')
+    if source.get('metric') not in (None, metric):
+        raise ValueError('Final selection metric disagrees with course contract')
     validation = source.get('validation')
     if validation is not None and not isinstance(validation, dict):
         raise ValueError('Invalid final validation record')
     selected_score = (validation or {}).get('score')
-    if selected_score is not None and not _accuracy(selected_score):
-        raise ValueError('Invalid final validation accuracy')
+    if selected_score is not None and not valid_score(selected_score, metric):
+        raise ValueError('Invalid final validation score')
     declared = status.get('final_validation_score')
     if 'final_validation_score' not in status or (declared is None) != (selected_score is None):
         raise ValueError('Missing or mismatched final validation score')
     if declared is not None and not _same_score(declared, selected_score):
         raise ValueError('Final validation score disagrees with status')
-    if kind == 'ensemble' and (source.get('metric') != 'accuracy' or selected_score is None):
-        raise ValueError('An ensemble primary result needs an accuracy validation record')
+    if kind == 'ensemble' and (source.get('metric') != metric or selected_score is None):
+        raise ValueError('An ensemble primary result needs the declared metric and validation score')
     if not inside_file(core, 'final/combine.py').read_text(encoding='utf-8').strip():
         raise ValueError('Missing final combination script')
     primary = validate_predictions(inside_file(core, 'final/predictions.csv'), sample, target, classes)
@@ -125,7 +121,7 @@ def collect_core11(core, destination, status, partial, sample, target, classes):
         if directory != f'rank_{rank:02d}_{node}' or node in seen_nodes or directory in seen_dirs or rank in seen_ranks:
             raise ValueError('Duplicate or mismatched final member identity')
         score, weight = member.get('score'), member.get('weight')
-        if not _accuracy(score) or not finite_number(weight) or weight <= 0:
+        if not valid_score(score, metric) or not finite_number(weight) or weight <= 0:
             raise ValueError('Invalid final member score or weight')
         prefix = 'final/members/' + directory + '/'
         meta = read_json(inside_file(core, prefix + 'score.json'))
@@ -144,12 +140,26 @@ def collect_core11(core, destination, status, partial, sample, target, classes):
         seen_nodes.add(node); seen_dirs.add(directory); seen_ranks.add(rank)
         weights.append(weight); predictions.append(pred)
         _, raw_rows = read_csv(inside_file(core, prefix + 'predictions.csv'))
-        raw_predictions.append({row['id']: row[target] for row in raw_rows})
+        if metric != 'log_loss':
+            raw_predictions.append({row['id']: row[target] for row in raw_rows})
     if not math.isfinite(sum(weights)):
         raise ValueError('Nonfinite total final weight')
     if kind == 'single':
         if members[0]['node_id'] != best_node or predictions[0] != best_pred or primary != best_pred:
             raise ValueError('Single final result does not match the best solution')
+    elif metric == 'log_loss':
+        fmt = source.get('format') or {}
+        cols = list(map(str, classes))
+        if (fmt.get('strategy') != 'average' or fmt.get('id_col') != 'id'
+                or fmt.get('columns') != ['id', *cols] or fmt.get('pred_cols') != cols or fmt.get('copy_cols') != []):
+            raise ValueError('Invalid probability ensemble format')
+        for i, actual in primary.items():
+            combined = [sum(p[i][j] * w for p, w in zip(predictions, weights)) / sum(weights) for j in range(len(cols))]
+            if fmt.get('normalize'):
+                total = sum(combined)
+                combined = [v / total for v in combined]
+            if any(abs(a - b) > 1e-6 for a, b in zip(actual, combined)):
+                raise ValueError('Final prediction disagrees with probability average')
     else:
         fmt = source.get('format')
         if not isinstance(fmt, dict) or fmt.get('id_col') != 'id' or fmt.get('pred_cols') != [target] or fmt.get('columns') != ['id', target] or fmt.get('copy_cols') != [] or fmt.get('strategy') not in ('vote', 'string_vote', 'prob_argmax') or fmt.get('normalize') is not False:
@@ -158,7 +168,7 @@ def collect_core11(core, destination, status, partial, sample, target, classes):
             prob_cols = fmt.get('prob_cols')
             if not isinstance(prob_cols, list) or len(prob_cols) != len(classes) or len(set(prob_cols)) != len(prob_cols):
                 raise ValueError('Invalid prob_argmax class columns')
-            if {int(float(c)) for c in prob_cols} != set(classes):
+            if list(map(str, prob_cols)) != list(map(str, classes)):
                 raise ValueError('prob_argmax columns disagree with course classes')
             member_probs = []
             for member in members:
@@ -182,7 +192,7 @@ def collect_core11(core, destination, status, partial, sample, target, classes):
                     for idx_c, val in enumerate(vec):
                         agg[idx_c] += val * weight
                 best_idx = max(range(len(prob_cols)), key=lambda i: agg[i])
-                expected = int(float(prob_cols[best_idx]))
+                expected = class_label(prob_cols[best_idx], classes)
                 if actual != expected:
                     raise ValueError('Final prediction disagrees with its recorded member probability average')
         else:
@@ -193,7 +203,7 @@ def collect_core11(core, destination, status, partial, sample, target, classes):
                     label = pred[row_id]
                     votes[label] = votes.get(label, 0.) + weight
                 # Core votes literal CSV strings, including distinct '0' and '0.0'.
-                expected = int(float(max(votes, key=votes.get)))  # first member wins ties
+                expected = class_label(max(votes, key=votes.get), classes)  # first member wins ties
                 if actual != expected:
                     raise ValueError('Final prediction disagrees with its recorded member vote')
 

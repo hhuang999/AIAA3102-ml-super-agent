@@ -30,7 +30,58 @@ def publish(root, directory):
         link.unlink(missing_ok=True)
 
 
+def commit_course_bundle(root, bundle, best, info, spec, deadline):
+    """Switch the single course pointer only after best, members and their receipts agree."""
+    import time
+    from .final import _write_member
+    final = bundle / "final"
+    previous = latest(root)
+    score = info["validation"]["score"]
+    if previous and previous.get("task_contract_hash") == spec.signature:
+        prior_score = previous["validation"]["score"]
+        if (score - prior_score) * (1 if spec.maximize else -1) <= 1e-12:
+            return previous
+    elif previous:
+        raise ValueError("existing course publication uses a different task contract")
+    member = next((m for m in info["members"] if m["node_id"] == best.node_id), None)
+    if member is None:
+        stage = bundle / "champion"
+        name = _write_member(stage, best, materialize=True)
+        (stage / "members" / name).rename(bundle / "best")
+        shutil.rmtree(stage)
+    else:
+        # Both names belong to the same immutable version. No second copy of its weights.
+        shutil.copytree(final / "members" / member["dir"], bundle / "best", copy_function=os.link)
+    best_meta = {"node_id": best.node_id, "score": best.score, "higher_is_better": spec.maximize}
+    atomic_write_json(bundle / "best/score.json", best_meta)
+    info.update(task_contract_hash=spec.signature, version_id=bundle.name)
+    atomic_write_json(final / "source.json", info)
+    fields = dict(interface_version="1.1", higher_is_better=spec.maximize, best_node_id=best.node_id,
+                  best_score=best.score, best_has_artifacts=True, final_available=True, final_kind=info["kind"],
+                  final_method=info["method"], final_metric=info["metric"], final_validation_score=score)
+    atomic_write_json(bundle / "status.json", fields)
+    manifest = {p.relative_to(bundle).as_posix(): payload_hash(p, deadline)
+                for p in bundle.rglob("*") if p.is_file()}
+    atomic_write_json(bundle / "manifest.json", manifest)
+    if deadline is not None and time.monotonic() >= deadline:
+        return previous or {"available": False, "reason": "publication deadline"}
+    publish(root, final)
+    # Publications are serialized by the ranking lock; the final worker runs after ranking closes.
+    # Keep the preceding verified version while removing older complete versions from this run.
+    keep = {bundle.name, (previous or {}).get("version_id")}
+    for old in bundle.parent.glob("version-*"):
+        if old.name not in keep and not old.is_symlink() and (old / "manifest.json").is_file():
+            shutil.rmtree(old, ignore_errors=True)
+    return info
+
+
 def incumbent(ctx, node):
+    if getattr(ctx, "flags", {}).get("course"):
+        from .final import Candidate, build_final
+        candidate = Candidate(1, node.id, node.score, ctx.executor.run_dir(node.id) / "out",
+                              node.code, node.artifact_verification)
+        return build_final(ctx.paths.root, [candidate], ctx.direction.higher_is_better, ctx.cfg["final"],
+                           spec=ctx.task_spec, deadline=ctx.deadline)
     dest = version(ctx.paths.root)
     shutil.copyfile(
         ctx.executor.run_dir(node.id) / "out/predictions.csv", dest / "predictions.csv"

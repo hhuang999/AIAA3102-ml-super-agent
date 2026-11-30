@@ -188,6 +188,9 @@ def compute_top(ctx: RunContext) -> list[Node]:
                 continue
             counts[b] = counts.get(b, 0) + 1
             out.append(n)
+        if ctx.flags.get("course"):
+            from .course_selection import retain_complement
+            return retain_complement(ctx, out, min(size, retention_size(ctx.cfg)))
         return out[:size]
 
 
@@ -255,6 +258,9 @@ def apply_retention(ctx: RunContext, top: list[Node]) -> None:
     with ctx.tree.lock:
         evaluated = [n for n in ctx.tree.nodes if not n.is_root and n.evaluated]
     for n in evaluated:
+        if ctx.flags.get("course") and n.id not in ctx.flags.get("active_parent_leases", ()):
+            from .training import prune_obsolete_checkpoints
+            prune_obsolete_checkpoints(ctx.executor.run_dir(n.id) / "checkpoints")
         if n.id in keep or n.id in ctx.flags.get("artifact_leases", ()) or not n.has_artifacts:
             continue
         md = _model_dir(ctx, n)
@@ -314,7 +320,8 @@ def update_rankings(ctx: RunContext, n: Node | None) -> tuple[bool, bool]:
                 elapsed_pub = time.monotonic() - started
                 with ctx.state_lock:
                     ctx.control.publish_seconds.append(elapsed_pub)
-            write_best(ctx, best)
+            if not ctx.flags.get("course"):
+                write_best(ctx, best)
             ctx.flags["written_best_id"] = best.id  # type: ignore[assignment]
         top_ids = [x.id for x in new_top]
         top_changed = top_ids != ctx.flags.get("written_top_ids")

@@ -158,6 +158,19 @@ def remaining_train_seconds():
     return max(0.0, float(os.environ["SUPERAGENT_TRAIN_UNTIL"]) - time.monotonic())
 
 
+def prune_obsolete_checkpoints(directory):
+    """The controller calls this only for a completed node without an active continuation."""
+    manifest = directory / "checkpoint.json"
+    if not manifest.is_file():
+        return
+    current = json.loads(manifest.read_text(encoding="utf-8"))["sha256"]
+    if not (directory / current).is_file():
+        return
+    for p in directory.iterdir():
+        if p.name != current and len(p.name) == 64 and all(c in "0123456789abcdef" for c in p.name):
+            p.unlink(missing_ok=True)
+
+
 def save_checkpoint(
     payload,
     *,
@@ -165,6 +178,7 @@ def save_checkpoint(
     next_seconds,
     delivery_seconds,
     can_continue=True,
+    total_epochs=None,
     optimizer_steps=None,
     model_state=None,
     optimizer_state=None,
@@ -175,6 +189,7 @@ def save_checkpoint(
     if (
         type(epoch) is not int
         or epoch < 1
+        or (total_epochs is not None and (type(total_epochs) is not int or total_epochs < epoch))
         or not all(math.isfinite(x) and x > 0 for x in (next_seconds, delivery_seconds))
     ):
         raise ValueError("positive epoch and finite training/delivery timings required")
@@ -202,6 +217,8 @@ def save_checkpoint(
     name = digest(payload)
     dest = directory / name
     if not dest.exists():
+        if shutil.disk_usage(directory).free < Path(payload).stat().st_size:
+            raise OSError(28, "insufficient space for the next checkpoint", str(directory))
         with tempfile.NamedTemporaryFile(dir=directory, delete=False) as tmp:
             with Path(payload).open("rb") as f:
                 shutil.copyfileobj(f, tmp)
@@ -216,7 +233,8 @@ def save_checkpoint(
             epoch=epoch,
             next_seconds=next_seconds,
             delivery_seconds=delivery_seconds,
-            can_continue=bool(can_continue),
+            can_continue=bool(can_continue and (total_epochs is None or epoch < total_epochs)),
+            total_epochs=total_epochs,
             rung=int(os.environ["SUPERAGENT_RUNG"]),
             progress=progress,
         ),
@@ -264,6 +282,7 @@ def save_torch(
     generator=None,
     sampler_state=None,
     can_continue=True,
+    total_epochs=None,
 ):
     import torch
     import numpy as np
@@ -298,6 +317,7 @@ def save_torch(
             next_seconds=next_seconds,
             delivery_seconds=delivery_seconds,
             can_continue=can_continue,
+            total_epochs=total_epochs,
             optimizer_steps=steps,
             model_state=state["model"],
             optimizer_state=state["optimizer"],

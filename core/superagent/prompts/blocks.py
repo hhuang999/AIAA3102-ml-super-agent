@@ -89,21 +89,21 @@ GPU_HABITS = """
 def implementation_rules(res: Resources, split_seed: int, val_fraction: float, *, declared_split=False, include_torch: bool = True) -> str:
     from ..helper_api import reference
     continuation_line = (
-        "Training continuation: use superagent.training.remaining_train_seconds() before each epoch to leave time for validation and full test predictions. Call restore_torch(model, optimizer, scheduler=...) before training and save_torch(..., epoch=..., next_seconds=..., delivery_seconds=...) after a resumable epoch. Save sampler/generator/scaler if used. Other frameworks use resume_path() and save_checkpoint(...). Always emit predictions at each rung. For a verified frozen extractor with deterministic preprocessing, superagent.features.frozen_features can cache features across rungs: bind split, ordered row_ids, weights_sha256, transform and extractor revision. Never reuse for random augmentations or changing weights."
+        "Training continuation: use superagent.training.remaining_train_seconds() before each epoch to leave time for validation and full test predictions. Call restore_torch(model, optimizer, scheduler=...) before training and save_torch(..., epoch=..., next_seconds=..., delivery_seconds=...) after a resumable epoch. For course continuation include total_epochs=<actual training limit> and can_continue=(epoch < total_epochs). Save sampler/generator/scaler if used. Other frameworks use resume_path() and save_checkpoint(...). Always emit predictions at each rung. For a verified frozen extractor with deterministic preprocessing, superagent.features.frozen_features can cache features across rungs: bind split, ordered row_ids, weights_sha256, transform and extractor revision. Never reuse for random augmentations or changing weights."
         if include_torch else
-        "Training continuation: use superagent.training.remaining_train_seconds() before each iteration to leave time for validation and full test predictions, and use resume_path() and save_checkpoint(...) with optimizer_steps, model_state and optimizer_state. Always emit predictions at each rung."
+        "Training continuation: use superagent.training.remaining_train_seconds() before each iteration to leave time for validation and full test predictions, and use resume_path() and save_checkpoint(...) with optimizer_steps, model_state, optimizer_state and total_epochs=<actual training limit>. Always emit predictions at each rung."
     )
     gpu_habits = GPU_HABITS if res.num_gpus > 0 else ""
     smoke_rule = smoke_mode_rule(res.smoke_seconds) if res.smoke_seconds > 0 else ""
     split = ("Use the validation partition, ID rules and metric in the authoritative task contract. Never substitute a generated split." if declared_split else f"If a dedicated validation file (such as ./data/val.csv) exists in ./data, evaluate VALIDATION_SCORE on that exact file without re-splitting; otherwise use a stratified split by label with validation fraction {val_fraction}.")
     score_rule = (
-        "The agent scores validation predictions independently. Training may report its validation score for diagnostics. "
+        "The agent scores validation predictions independently. Training may report inner-training-fold metrics for diagnostics; task validation labels are unavailable. "
         "Predict-only writes predictions without reading validation labels or computing a score."
         if declared_split else
         "The very last line printed by the script must be `VALIDATION_SCORE: <number>`, computed on held-out validation data with the official task metric."
     )
     validation_files = (
-        """Write ./out/val_predictions.csv with the sample prediction columns and the exact validation IDs defined by the task contract. The evaluator supplies validation truth."""
+        """Write ./out/val_predictions.csv with the sample prediction columns and the exact validation IDs defined by the task contract. Leave task validation labels to the evaluator. For label submissions with probabilities, write val_probabilities.csv and test_probabilities.csv (ID followed by declared classes); reproduce both during predict-only."""
         if declared_split else
         """Also write ./out/val_predictions.csv and ./out/val_labels.csv for the validation samples behind the printed score.
    - Both files have exactly the columns of the prediction file, in the same order.
@@ -146,7 +146,7 @@ Hard requirements:
 Directories:
 - ./data: read-only input data. Never write there.
 - ./work: temporary files and caches. Deleted after the run.
-- ./out: outputs only: predictions.csv, val_predictions.csv, val_labels.csv and model/.
+- ./out: write prediction files and saved model files required by the task contract.
 - Do not read or write outside these three directories.
 
 Common API pitfalls:

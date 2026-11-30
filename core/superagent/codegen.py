@@ -263,7 +263,7 @@ class CodeGenerator:
         self.extract_attempts = int(extract_attempts)
         self.patch_attempts = int(patch_attempts)
 
-    def full_script(self, role: str, system: str, user: str, node_id: str) -> FullScriptResult:
+    def full_script(self, role: str, system: str, user: str, node_id: str, *, max_attempts=None) -> FullScriptResult:
         ledger = getattr(self.gw, "ledger", None) if getattr(self.gw, "formal", False) else None
         signature = fingerprint([system, user])
         stage = f"{role}.code_retry"
@@ -273,7 +273,7 @@ class CodeGenerator:
         note = saved["note"] if saved else ""
         seen = {tuple(item) for item in saved["seen"]} if saved else set()
         expanded = saved["expanded"] if saved else False
-        for i in range(len(seen), self.extract_attempts):
+        for i in range(len(seen), min(self.extract_attempts, max_attempts or self.extract_attempts)):
             prompt = user if not note else note + "\n\n" + user
             key = (prompt, self.gw.output_limit(role, expanded))
             if key in seen:
@@ -341,6 +341,7 @@ class CodeGenerator:
         parent_code: str,
         build_prompt: Callable[[str, str], tuple[str, str]],
         node_id: str,
+        *, max_unchanged=None,
     ) -> PatchResult:
         """Cumulative retry loop. ``build_prompt(current_code, retry_note)`` returns (system, user)."""
         ledger=getattr(self.gw,"ledger",None)
@@ -360,6 +361,11 @@ class CodeGenerator:
             complete=patch_step(state,res.content,res.truncated)
             if state.current == before:
                 state.no_progress.append(key)
+                state.unchanged += 1
+                if max_unchanged and state.unchanged >= max_unchanged:
+                    state.exhausted = True
+            else:
+                state.unchanged = 0
             state.expanded = state.expanded or (res.body_limited and before == state.current)
             if res.finish_reason == "length" and not res.content.strip():
                 state.exhausted = True
@@ -382,6 +388,7 @@ class PatchState:
     first_explanation: str = ""
     exhausted: bool = False
     expanded: bool = False
+    unchanged: int = 0
     no_progress: list[str] = field(default_factory=list)
     pending: list[tuple[str,str | None]] = field(default_factory=list)
     finished: bool = False

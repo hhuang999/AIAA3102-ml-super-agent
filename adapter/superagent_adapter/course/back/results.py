@@ -42,6 +42,8 @@ def headline(outcome):
         'summary': outcome.get('summary'),
         'core_state': (outcome.get('core') or {}).get('state'),
         'test_accuracy': accuracy,
+        'metric': evaluation.get('metric', 'accuracy'),
+        'test_score': evaluation.get('test_score', accuracy),
         'correct': evaluation.get('correct'),
         'rows': evaluation.get('rows'),
         'issues': outcome.get('issues') or [],

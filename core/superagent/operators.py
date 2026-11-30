@@ -209,6 +209,17 @@ class Operators:
         return node
 
     # ------------------------------------------------------------------ draft
+    def course_baseline(self, root):
+        from .catalog import render_recipe
+        ctx = self.ctx
+        facts = ctx.flags["task_facts"]
+        modality = "image" if facts["input_manifest"]["splits"]["train"]["file_features"] else (
+            "text" if "text" in ctx.modalities else "tabular")
+        code = render_recipe(facts, ctx.cfg["run"]["seed"], modality)
+        node = self._new_node(new_id(), "draft", root, f"Local {modality} linear baseline", code)
+        ctx.flags["recipe_nodes"][node.id] = fingerprint(code)
+        return GenOutcome(node, "draft", {"codegen": "local_recipe", "method": modality + "_linear"})
+
     def draft(self, root: Node) -> GenOutcome:
         ctx = self.ctx
         node_id = getattr(self.ctx._local, "operation_id", None) or new_id()
@@ -265,6 +276,9 @@ class Operators:
     def _plan_and_patch(self, op: builders.OpPrompt, parent: Node, node_id: str, two_stage: bool, details: dict[str, Any]) -> tuple[str, str, dict[str, Any] | None, str]:
         """Returns (plan text, code, structured plan, last reply). Empty code means codegen failure."""
         ctx = self.ctx
+        target = getattr(ctx._local, "tail_target", None)
+        if target:
+            op.planner_focus += "\nTest only this previously proposed next change: " + str(target)
         trimmed = trim_with(ctx.cfg, parent.output)
         ledger=getattr(ctx.gateway,"ledger",None)
         sig=fingerprint([parent.code,op.kind])
@@ -311,6 +325,9 @@ class Operators:
                             f"{r.record_id} (effect {r.effect:+d}): {r.plan[:600]}, {r.method_summary[:300]}" for r in matches)
                 plan_obj = structured_plan(ctx.gateway, system, user, node_id)
         except StructuredOutputError as exc:
+            if ctx.flags.get("course"):
+                details["fallback"] = "no_valid_plan"
+                return "", "", None, str(exc)
             log.info("planning failed for %s: %s; using full-script mode", node_id, exc)
             details["fallback"] = "planning_failed_full_script"
             details["codegen"] = "full_script"
@@ -319,6 +336,11 @@ class Operators:
             if r.extracted is None:
                 return "", "", None, r.last_reply
             return r.extracted.plan, r.extracted.code, None, r.last_reply
+        if target:
+            if set(plan_obj["components"]) != set(target):
+                ctx.gateway.restrict_offer()
+            else:
+                plan_obj["changes"] = dict(target)
         if ledger:
             ledger.put(node_id,"validated_plan",sig,plan_obj)
         plan_text = render_plan(plan_obj)
@@ -327,14 +349,18 @@ class Operators:
         def build(code: str, note: str) -> tuple[str, str]:
             return builders.patch_prompt(op, plan_text, ctx.data_preview, code, trimmed, note)
 
-        pr = self.codegen.patch("patch_coder", parent.code, build, node_id)
+        pr = self.codegen.patch("patch_coder", parent.code, build, node_id,
+                                    **({"max_unchanged": 2} if ctx.flags.get("course") else {}))
         details["patch_attempts"] = pr.attempts
         if pr.code is not None and not pr.partial:
             return plan_text, pr.code, plan_obj, ""
         details["fallback"] = "patch_failed_full_script"
         details["codegen"] = "full_script"
         system, user = builders.op_full_script(op, plan_text)
-        r = self.codegen.full_script("script_coder", system, user, node_id)
+        if ctx.flags.get("course"):
+            ctx.gateway.restrict_offer()
+        r = self.codegen.full_script("script_coder", system, user, node_id,
+                                     **({"max_attempts": 1} if ctx.flags.get("course") else {}))
         if r.extracted is None:
             return plan_text, "", plan_obj, r.last_reply
         return plan_text, r.extracted.code, plan_obj, r.last_reply
@@ -457,7 +483,8 @@ class Operators:
                 o = builders.repair_op(ctx.task_desc, ctx.data_preview, code_now, trimmed, rules, exp_text)
                 return builders.repair_patch_prompt(o, ctx.data_preview, code_now, trimmed, note)
 
-            pr = self.codegen.patch("repair_coder", parent.code, build, node_id)
+            pr = self.codegen.patch("repair_coder", parent.code, build, node_id,
+                                    **({"max_unchanged": 2} if ctx.flags.get("course") else {}))
             details["patch_attempts"] = pr.attempts
             if pr.code is not None and not pr.partial:
                 code = pr.code
@@ -469,7 +496,12 @@ class Operators:
         if not code:
             details["codegen"] = "full_script"
             system, user = builders.op_full_script(op, emphasise_complete=True)
-            r = self.codegen.full_script("repair_coder", system, user, node_id)
+            if ctx.flags.get("course"):
+                if not parent.error_type and not parent.failure_reasons:
+                    return GenOutcome(None, "repair", {"fallback": "no_diagnosed_failure"})
+                ctx.gateway.restrict_offer()
+            r = self.codegen.full_script("repair_coder", system, user, node_id,
+                                         **({"max_attempts": 1} if ctx.flags.get("course") else {}))
             if r.extracted is not None:
                 plan, code = r.extracted.plan, r.extracted.code
             else:

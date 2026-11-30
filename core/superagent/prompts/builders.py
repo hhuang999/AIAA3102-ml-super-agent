@@ -150,6 +150,9 @@ def draft_stage(
         prev = "This is the first step."
     specific = STAGE_SPECIFIC[stage]
     if stage == "train_eval" and declared_split:
+        specific = ("Fit on the training split; use its inner folds for early stopping. "
+                    "Use the saved model to predict the feature-only task validation and test splits. "
+                    "The last printed line is the score marker.")
         specific = specific.replace(
             "The last printed line is the score marker.",
             "Write ./out/val_predictions.csv, ./out/predictions.csv, ./out/model/inference.json and support --predict-only without reading validation labels in predict-only mode.",
@@ -567,7 +570,7 @@ def reviewer(task_desc: str, code: str, mode: str, run_limit_secs: float, *, dec
 # Second priority: critical correctness
 - The metric used differs from the one the task requires.
 - Predictions do not come from model inference (all zeros, all ones, training mean, random numbers).
-- The test set is predicted with the last-epoch model instead of the model with the best validation performance.
+- Early stopping, checkpoint selection and threshold tuning use only splits inside the training data. Never use task-owned validation labels for these choices.
 - API pitfalls: LightGBM early stopping must use callbacks; XGBoost early_stopping_rounds belongs to the constructor; AdamW comes from torch.optim.
 - Progress bars or per-batch logging are used.
 - {output_check}

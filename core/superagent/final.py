@@ -42,6 +42,7 @@ class Candidate:
     score: float
     out_dir: Path            # the solution's ./out directory (predictions, validation files, model/)
     code: str = ""
+    verification: Mapping[str, Any] | None = None
 
 
 @dataclass
@@ -118,6 +119,20 @@ def stratified_halves(rows: Sequence[str], truth: Any = None) -> list[list[str]]
     h0.sort(key=pos.__getitem__)
     h1.sort(key=pos.__getitem__)
     return [h0, h1]
+
+
+def validation_halves(spec):
+    """Respect the task's declared blocks. Unknown constrained splits provide no evidence."""
+    rows = list(spec.truth.index)
+    halves = getattr(spec, "validation_blocks", None)
+    if halves is None:
+        if getattr(spec, "split_kind", None) in ("time", "group", "grouped", "temporal"):
+            return []
+        halves = stratified_halves(rows, spec.truth)
+    if len(halves) != 2 or not all(len(h) for h in halves):
+        return []
+    joined = list(halves[0]) + list(halves[1])
+    return list(map(list, halves)) if len(joined) == len(rows) and set(joined) == set(rows) else []
 
 
 def _frames(vals: Sequence[ValFiles], rows: list[str], id_col: str) -> list[pd.DataFrame]:
@@ -354,6 +369,7 @@ def _load_prob_sidecar(
     val_rows: list[str],
     test_ids: list[str],
     expected_classes: list[str] | None = None,
+    *, literal=False,
 ) -> tuple[pd.DataFrame, pd.DataFrame, list[str]] | None:
     """Load and validate optional val/test probability sidecars for a discrete-label candidate."""
     vp = out_dir / VAL_PROB_NAME
@@ -367,12 +383,13 @@ def _load_prob_sidecar(
         return None
     if len(vdf.columns) < 3 or list(vdf.columns)[0] != id_col or list(tdf.columns)[0] != id_col:
         return None
-    v_map = {_canon_label(c): c for c in vdf.columns[1:]}
-    t_map = {_canon_label(c): c for c in tdf.columns[1:]}
+    canonical = str if literal else _canon_label
+    v_map = {canonical(c): c for c in vdf.columns[1:]}
+    t_map = {canonical(c): c for c in tdf.columns[1:]}
     if len(v_map) != len(vdf.columns) - 1 or set(v_map) != set(t_map):
         return None
     classes = expected_classes if expected_classes is not None else sorted(v_map.keys())
-    if set(classes) != set(v_map):
+    if set(classes) != set(v_map) or (literal and (list(v_map) != classes or list(t_map) != classes)):
         return None
     if vdf[id_col].duplicated().any() or tdf[id_col].duplicated().any():
         return None
@@ -472,12 +489,14 @@ def _member_dir(rank: int, node_id: str) -> str:
     return f"rank_{rank:02d}_{node_id}"
 
 
-def _write_member(final_dir: Path, c: Candidate) -> str:
+def _write_member(final_dir: Path, c: Candidate, *, materialize=False) -> str:
     name = _member_dir(c.rank, c.node_id)
     d = final_dir / "members" / name
     d.mkdir(parents=True, exist_ok=True)
     atomic_write_text(d / "solution.py", c.code)
     for fname in ("predictions.csv", VAL_PRED_NAME, VAL_LABEL_NAME, "val_probabilities.csv", "test_probabilities.csv"):
+        if materialize and fname == VAL_LABEL_NAME:
+            continue
         src = c.out_dir / fname
         if src.exists():
             shutil.copyfile(src, d / fname)
@@ -485,7 +504,20 @@ def _write_member(final_dir: Path, c: Candidate) -> str:
     if md.is_dir() and any(md.iterdir()):
         link = d / "artifacts"
         if not link.exists() and not link.is_symlink():
-            os.symlink(os.path.relpath(md, d), link)
+            if materialize:
+                from .artifacts import package_files, payload_hash
+                shutil.copytree(md, link, symlinks=True)
+                receipt = c.verification or {}
+                inventory, _ = package_files(link)
+                fixed = {"solution.py": receipt.get("code_sha256"), **receipt.get("predictions_sha256", {})}
+                if not receipt.get("passed") or inventory != receipt.get("package_sha256") or any(
+                    payload_hash(d / name) != sha for name, sha in fixed.items()
+                ):
+                    raise ValueError("member changed since isolated replay")
+            else:
+                os.symlink(os.path.relpath(md, d), link)
+    elif materialize:
+        raise ValueError("missing independently reloaded model")
     atomic_write_json(d / "score.json", {"node_id": c.node_id, "rank": c.rank, "score": c.score})
     return name
 
@@ -499,13 +531,19 @@ def build_final(output_dir: Path, cands: Sequence[Candidate], higher_is_better: 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     target = output_dir / "final"
+    course = getattr(spec, "course", False)
     use_symlink = (spec is not None) or target.is_symlink()
-    final_dir = version(output_dir) if use_symlink else Path(tempfile.mkdtemp(prefix=".final-", dir=str(output_dir)))
+    bundle = version(output_dir) if use_symlink else Path(tempfile.mkdtemp(prefix=".final-", dir=str(output_dir)))
+    final_dir = bundle / "final" if course else bundle
+    final_dir.mkdir(exist_ok=True)
     try:
         best = cands[0]
         best_pred = pd.read_csv(best.out_dir / "predictions.csv", dtype=str, keep_default_na=False)
         columns = [str(c) for c in best_pred.columns]
         fmt = detect_format(best_pred)
+        if course:
+            fmt.update(id_col=columns[0], pred_cols=columns[1:], copy_cols=[], columns=columns,
+                       strategy="average" if spec.probability else "string_vote", normalize=spec.probability)
         info: dict[str, Any] = {"available": True, "kind": "single", "method": "single", "metric": None, "encoding": None,
                                 "validation": None, "candidates": [], "reason": ""}
         chosen: list[tuple[Candidate, float]] = [(best, 1.0)]
@@ -516,9 +554,16 @@ def build_final(output_dir: Path, cands: Sequence[Candidate], higher_is_better: 
             info["reason"] = f"ensemble evaluation failed: {type(exc).__name__}: {exc}"
             chosen = [(best, 1.0)]
             info["kind"], info["method"] = "single", "single"
+        if course:
+            # The best member can be absent from the winning combination.
+            retained = {c.node_id: c for c, _ in chosen}
+            retained[best.node_id] = best
+            needed = sum(f.stat().st_size for c in retained.values() for f in (c.out_dir / "model").rglob("*") if f.is_file())
+            if shutil.disk_usage(bundle).free < needed:
+                raise OSError(28, "insufficient space to publish the selected models", str(bundle))
         members = []
         for c, w in chosen:
-            members.append({"dir": _write_member(final_dir, c), "rank": c.rank, "node_id": c.node_id, "score": c.score, "weight": w})
+            members.append({"dir": _write_member(final_dir, c, materialize=course), "rank": c.rank, "node_id": c.node_id, "score": c.score, "weight": w})
         active_fmt = info.get("_selected_format") or fmt
         if "_selected_format" in info:
             fmt = info.pop("_selected_format")
@@ -528,14 +573,18 @@ def build_final(output_dir: Path, cands: Sequence[Candidate], higher_is_better: 
             p_frames = []
             for c, _ in chosen:
                 loaded = _load_prob_sidecar(
-                    c.out_dir, active_fmt["id_col"], [], best_pred[active_fmt["id_col"]].tolist(), list(active_fmt["prob_cols"])
+                    c.out_dir, active_fmt["id_col"], [], best_pred[active_fmt["id_col"]].tolist(), list(active_fmt["prob_cols"]), literal=course
                 )
                 assert loaded is not None
                 _, t_norm, _ = loaded
                 # Write canonicalized test_probabilities.csv into member dir so combine.py & adapter replay match identically
                 mdir = final_dir / "members" / _member_dir(c.rank, c.node_id)
-                t_norm.to_csv(mdir / TEST_PROB_NAME, index=False)
-                p_frames.append(t_norm)
+                if course:
+                    # combine() normalizes raw rows itself. Keep exactly the sidecar that passed replay.
+                    p_frames.append(pd.read_csv(mdir / TEST_PROB_NAME, dtype=str, keep_default_na=False))
+                else:
+                    t_norm.to_csv(mdir / TEST_PROB_NAME, index=False)
+                    p_frames.append(t_norm)
             combine(p_frames, [w for _, w in chosen], active_fmt).to_csv(final_dir / "predictions.csv", index=False)
         else:
             frames = [pd.read_csv(c.out_dir / "predictions.csv", dtype=str, keep_default_na=False) for c, _ in chosen]
@@ -557,6 +606,9 @@ def build_final(output_dir: Path, cands: Sequence[Candidate], higher_is_better: 
             spec.predictions(final_dir / "predictions.csv", spec.test_ids, ordered=True)
         if deadline is not None and time.monotonic() >= deadline:
             return {"available": False, "reason": "publication deadline"}
+        if course:
+            from .publication import commit_course_bundle
+            return commit_course_bundle(output_dir, bundle, best, info, spec, deadline)
         if use_symlink:
             publish(output_dir, final_dir)
         else:
@@ -565,6 +617,8 @@ def build_final(output_dir: Path, cands: Sequence[Candidate], higher_is_better: 
             os.replace(final_dir, target)
         return info
     finally:
+        if course and (not target.is_symlink() or target.resolve() != final_dir):
+            shutil.rmtree(bundle, ignore_errors=True)
         if not use_symlink and final_dir.exists():
             shutil.rmtree(final_dir, ignore_errors=True)
 
@@ -579,6 +633,9 @@ def _choose(cands: Sequence[Candidate], columns: list[str], fmt: Mapping[str, An
     if len(cands) < 2:
         info["reason"] = "only one solution available"
         return single, info
+    if getattr(spec, "course", False):
+        from .course_selection import choose
+        return choose(cands, fmt, cfg, info, spec)
     vals = [load_val_files(c.out_dir, columns) for c in cands]
     ident: Identification = identify_metric([(v, c.score) for v, c in zip(vals, cands)], hib, task_desc=task_desc)
     if spec:

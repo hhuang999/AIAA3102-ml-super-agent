@@ -362,7 +362,12 @@ def test_collect_core11_accepts_verified_prob_argmax_ensemble(tmp_path):
         (run_m / "w.bin").write_text("w", encoding="utf-8")
         mdir = core / f"final/members/rank_{rank:02d}_{nid}"
         mdir.mkdir(parents=True)
-        (mdir / "artifacts").symlink_to(f"../../../runs/{nid}/out/model")
+        try:
+            (mdir / "artifacts").symlink_to(f"../../../runs/{nid}/out/model", target_is_directory=True)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 1314:
+                raise
+            shutil.copytree(run_m, mdir / "artifacts")
         (mdir / "solution.py").write_text("print(1)\n", encoding="utf-8")
         (mdir / "score.json").write_text(json.dumps({"node_id": nid, "rank": rank, "score": sc}), encoding="utf-8")
         (mdir / "predictions.csv").write_text(f"id,target\nt0,{pred_t0}\nt1,1\n", encoding="utf-8")
