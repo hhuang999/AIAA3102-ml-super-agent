@@ -1,0 +1,39 @@
+# Official AIAA 3102 final course run configuration
+# Standard DeepSeek no-cache pricing inherited from default_config.yaml (1.0 / 1.0 / 4.0 CNY/1M).
+run:
+  time_limit_seconds: 86400
+  max_steps: 500
+
+resources:
+  num_gpus: 4
+  num_cpus: 32
+  parallel: 4
+
+execution:
+  script_timeout_seconds: 1800
+
+llm:
+  role_policy:
+    patch_coder:
+      thinking: "disabled"
+    repair_coder:
+      thinking: "disabled"
+
+operators:
+  borrow:
+    start_fraction: 0.0
+  synthesis:
+    window: [0.0, 1.0]
+
+pretrained:
+  mode: "catalog"
+  # Inherits default ./pretrained_cache or SUPERAGENT_PRETRAIN_DIR when unset.
+
+control:
+  cost_cap:
+    mode: "enforce"
+    limit: 20.0
+    currency: "CNY"
+    rate_to_cap_currency: 1.0
+    warn_fraction: 0.95
+    stop_on_warning: true

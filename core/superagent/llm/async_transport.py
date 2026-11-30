@@ -280,7 +280,7 @@ class AsyncDeepSeekTransport:
                                 if not isinstance(choice, dict) or not isinstance(choice.get("delta", {}), dict):
                                     raise _InvalidFrameError("invalid choice delta")
                                 delta = choice.get("delta", {})
-                                reasoning = delta.get("reasoning_content")
+                                reasoning = delta.get("reasoning_content") or delta.get("reasoning")
                                 content = delta.get("content")
                                 if content is not None and not isinstance(content, str):
                                     raise _InvalidFrameError("invalid content delta")

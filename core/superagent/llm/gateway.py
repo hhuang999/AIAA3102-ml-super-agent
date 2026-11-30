@@ -229,7 +229,7 @@ class OpenAITransport:
                                 if not isinstance(ch, dict) or not isinstance(ch.get("delta", {}), dict):
                                     raise _SSEErrorFrame("invalid SSE choice")
                                 delta = ch.get("delta", {})
-                                if first_reasoning is None and delta.get("reasoning_content"):
+                                if first_reasoning is None and (delta.get("reasoning_content") or delta.get("reasoning")):
                                     first_reasoning = time.monotonic() - start
                                 fragment = delta.get("content")
                                 if fragment is not None and not isinstance(fragment, str):
