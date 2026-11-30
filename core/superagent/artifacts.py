@@ -198,6 +198,9 @@ def verify(executor, run_dir, slot, deadline, abort, inputs, probability, *, spe
                 raise ValueError("corrupt-weight verification did not finish")
             if negative.exit_code in (None, 0):
                 raise ValueError("inference accepted corrupt declared weights")
+            bound_outputs = ["val_predictions.csv", "predictions.csv"]
+            if getattr(spec, "course", False) and receipt["probabilities_verified"]:
+                bound_outputs.extend(sidecars)
             receipt.update(
                 passed=True,
                 corrupt_weights_rejected=True,
@@ -205,7 +208,7 @@ def verify(executor, run_dir, slot, deadline, abort, inputs, probability, *, spe
                 package_sha256=inventory,
                 predictions_sha256={
                     name: digest(run_dir / "out" / name)
-                    for name in ("val_predictions.csv", "predictions.csv")
+                    for name in bound_outputs
                 },
             )
     except (OSError, ValueError, KeyError, TypeError) as exc:

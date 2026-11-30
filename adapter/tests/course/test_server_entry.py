@@ -46,11 +46,24 @@ def test_server_entry_offline(tmp_path, modality):
     detail = (jobs[0] / "run/adapter/core.stderr.log") if jobs else None
     assert result.returncode == 0, result.stdout + result.stderr + (detail.read_text()[-3000:] if detail and detail.exists() else "")
     job, = jobs
+    receipt_path, = (job / "run/core/runs").glob("*/artifact_verification.json")
+    receipt = json.loads(receipt_path.read_text())
+    assert receipt["passed"] and receipt["probabilities_verified"]
+    assert {"val_probabilities.csv", "test_probabilities.csv"} <= set(receipt["predictions_sha256"])
     delivery = job / "run/delivery"
+    # The committed Core bundle and the deliverable can coexist even when the data
+    # disk has no room for a second copy of the weights.
+    member_artifact, = delivery.glob("final/members/*/artifacts/pipeline.joblib")
+    committed = job / "run/core" / member_artifact.relative_to(delivery)
+    assert member_artifact.samefile(committed)
+    assert (delivery / "best/artifacts/pipeline.joblib").samefile(committed)
     package = tmp_path / "detached"
     shutil.copytree(delivery, package)
     evidence = json.loads((job / "run/adapter/evidence.json").read_text())
     assert evidence["collection"]["valid_solution"]
+    assert evidence["collection"]["inference_only_verified"] is True
+    receipt = json.loads(next((package / "final/members").glob("*/artifact_verification.json")).read_text())
+    assert receipt["passed"] and receipt["reloaded_predictions_match"] and receipt["corrupt_weights_rejected"]
     assert (package / "operations.sqlite").is_file()
     data = tmp_path / "public"
     data.mkdir()
@@ -74,13 +87,7 @@ def test_server_entry_offline(tmp_path, modality):
     subprocess.run([sys.executable, package / "final/combine.py"], cwd=package, check=True, timeout=30)
     final_pred = package / "final/predictions.csv"
     if (package / "restore_submission.py").exists():
-        sys.path.insert(0, str(package))
-        try:
-            import runpy
-            restore = runpy.run_path(str(package / "restore_submission.py"))["restore"]
-            dst = package / "restored.csv"
-            restore(final_pred, dst, json.loads((package / "submission_map.json").read_text()))
-            final_pred = dst
-        finally:
-            sys.path.pop(0)
+        dst = package / "restored.csv"
+        subprocess.run([sys.executable, package / "restore_submission.py", final_pred, dst], cwd=package, check=True)
+        final_pred = dst
     assert final_pred.read_bytes() == (package / "predictions.csv").read_bytes()

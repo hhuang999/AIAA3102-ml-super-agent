@@ -1,7 +1,9 @@
 """Validate Core 1.1 primary artifacts without importing or executing Core code."""
 from __future__ import annotations
 
+import errno
 import math
+import os
 from pathlib import Path
 import shutil
 
@@ -16,22 +18,34 @@ def _same_score(actual, expected):
     return finite_number(actual) and finite_number(expected) and abs(actual - expected) <= 1e-12
 
 
-def _plain_tree(source, destination):
+def _plain_tree(source, destination, *, immutable_artifacts=None):
     """Copy a tree only after checking every descendant, including directory links."""
     if source.is_symlink() or not source.is_dir():
         raise ValueError('Expected a real artifact directory')
     for path in source.rglob('*'):
         if path.is_symlink() or not (path.is_file() or path.is_dir()):
             raise ValueError('Nested artifact links or special files are not accepted')
-    shutil.copytree(source, destination)
+    def materialize(src, dst):
+        if immutable_artifacts is not None and Path(src).is_relative_to(immutable_artifacts):
+            try:
+                os.link(src, dst)
+                return dst
+            except OSError as exc:
+                if exc.errno not in (errno.EXDEV, errno.EPERM, errno.EOPNOTSUPP):
+                    raise
+        return shutil.copy2(src, dst)
+
+    shutil.copytree(source, destination, copy_function=materialize)
 
 
-def _copy_member_artifacts(core, member_dir, node, destination):
+def _copy_member_artifacts(core, member_dir, node, destination, *, sealed=False):
     """Materialize only Core's documented link to this node's own model directory."""
     art = member_dir / 'artifacts'
     if not art.exists() and not art.is_symlink():
         return False
     if art.is_symlink():
+        if sealed:
+            raise ValueError('Sealed member requires local artifact files')
         expected = core / 'runs' / node / 'out' / 'model'
         for path in (expected, *expected.parents):
             if path == core:
@@ -41,7 +55,7 @@ def _copy_member_artifacts(core, member_dir, node, destination):
         if art.resolve(strict=True) != expected.resolve(strict=True):
             raise ValueError('Member artifacts must point to its own Core run/model directory')
         art = expected
-    _plain_tree(art, destination)
+    _plain_tree(art, destination, immutable_artifacts=art if sealed else None)
     return any(p.is_file() for p in destination.rglob('*'))
 
 
@@ -60,7 +74,28 @@ def _validate_best(core, status, sample, target, classes, metric):
     return node, score, pred
 
 
-def collect_core11(core, destination, status, partial, sample, target, classes, metric='accuracy'):
+def _verify_member_receipt(core, prefix, sealed_files, *, uses_sidecars):
+    """Bind the actual replay evidence to files already hashed in this committed publication."""
+    receipt = read_json(inside_file(core, prefix + '/artifact_verification.json'))
+    if not isinstance(receipt, dict) or not all(receipt.get(k) is True for k in (
+        'passed', 'reloaded_predictions_match', 'corrupt_weights_rejected'
+    )):
+        raise ValueError('Missing successful standalone member replay')
+    package_prefix = prefix + '/artifacts/'
+    package = {path[len(package_prefix):]: sha for path, sha in sealed_files.items() if path.startswith(package_prefix)}
+    if not package or receipt.get('package_sha256') != package or receipt.get('code_sha256') != sealed_files[prefix + '/solution.py']:
+        raise ValueError('Sealed member code or weights differ from standalone replay')
+    outputs = {'val_predictions.csv', 'predictions.csv'}
+    if uses_sidecars and receipt.get('probabilities_verified') is not True:
+        raise ValueError('Soft voting requires replayed probability sidecars')
+    if receipt.get('probabilities_verified') is True:
+        outputs.update(('val_probabilities.csv', 'test_probabilities.csv'))
+    expected = {name: sealed_files.get(prefix + '/' + name) for name in outputs}
+    if not all(expected.values()) or receipt.get('predictions_sha256') != expected:
+        raise ValueError('Sealed predictions differ from standalone replay')
+
+
+def collect_core11(core, destination, status, partial, sample, target, classes, metric='accuracy', *, sealed_files=None):
     """Return verified selected-result metadata, model presence and delivery mode.
 
     Only an interrupted/failed run that never wrote final/ may yield best_partial.
@@ -208,7 +243,8 @@ def collect_core11(core, destination, status, partial, sample, target, classes, 
                     raise ValueError('Final prediction disagrees with its recorded member vote')
 
     # Materialize only documented files, keeping the delivery usable after Core runs/ is removed.
-    _plain_tree(core / 'best', destination / 'best')
+    sealed = sealed_files is not None
+    _plain_tree(core / 'best', destination / 'best', immutable_artifacts=core / 'best/artifacts' if sealed else None)
     dest_final = destination / 'final'
     dest_final.mkdir()
     for name in ('source.json', 'combine.py', 'predictions.csv'):
@@ -219,14 +255,18 @@ def collect_core11(core, destination, status, partial, sample, target, classes, 
         src = core / relative
         dst = dest_final / 'members' / member['dir']
         dst.mkdir(parents=True)
+        if sealed:
+            _verify_member_receipt(core, relative, sealed_files,
+                                   uses_sidecars=(source.get('format') or {}).get('strategy') == 'prob_argmax')
+            shutil.copyfile(inside_file(core, relative + '/artifact_verification.json'), dst / 'artifact_verification.json')
         for name in ('solution.py', 'score.json', 'predictions.csv', 'val_predictions.csv', 'val_labels.csv', 'val_probabilities.csv', 'test_probabilities.csv'):
             candidate = src / name
             if name in ('solution.py', 'score.json', 'predictions.csv') or candidate.exists() or candidate.is_symlink():
                 shutil.copyfile(inside_file(core, relative + '/' + name), dst / name)
-        artifact_presence.append(_copy_member_artifacts(core, src, member['node_id'], dst / 'artifacts'))
+        artifact_presence.append(_copy_member_artifacts(core, src, member['node_id'], dst / 'artifacts', sealed=sealed))
     shutil.copyfile(dest_final / 'predictions.csv', destination / 'predictions.csv')
     selected = {'source': 'final', 'kind': kind, 'method': source.get('method'), 'metric': source.get('metric'),
                 'validation_score': selected_score, 'node_ids': [m['node_id'] for m in members],
                 'reason': source.get('reason'), 'members_with_artifacts': sum(artifact_presence),
-                'member_count': len(members)}
+                'member_count': len(members), 'members_reloaded_and_verified': sealed and all(artifact_presence)}
     return selected, all(artifact_presence), 'full_member_scripts_plus_combine'

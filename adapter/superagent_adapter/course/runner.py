@@ -21,7 +21,7 @@ class PreflightError(ValueError):
 
 
 def launch_core(task_dir, private_dir, run_dir, *, config=None, seed=42, command_prefix=None,
-                execution_kind='real_core', extra_args=(), deadline=None):
+                execution_kind='real_core', extra_args=(), deadline=None, course_started=None):
     task, private, run = Path(task_dir).resolve(), Path(private_dir).resolve(), Path(run_dir).resolve()
     if execution_kind not in ('real_core', 'fixture'):
         raise ValueError('Unknown execution kind')
@@ -90,6 +90,7 @@ def launch_core(task_dir, private_dir, run_dir, *, config=None, seed=42, command
                 options['pass_fds'] = (guard_file.fileno(),)
             env = os.environ.copy()
             env['SUPERAGENT_COURSE_LEDGER'] = str(private.parent / 'operations.sqlite')
+            env['SUPERAGENT_COURSE_STARTED'] = str(started if course_started is None else course_started)
             process = subprocess.Popen(command, cwd=run, stdout=out, stderr=err, stdin=subprocess.DEVNULL, env=env, **options)
             receipt['pid'] = process.pid
             write_json(receipt_path, receipt)
@@ -104,7 +105,8 @@ def launch_core(task_dir, private_dir, run_dir, *, config=None, seed=42, command
             else:
                 os.killpg(process.pid, signal.SIGTERM)
             try:
-                process.wait(timeout=10)
+                grace = 10 if deadline is None else min(10, max(0, (deadline - time.monotonic()) / 2))
+                process.wait(timeout=grace)
             except subprocess.TimeoutExpired:
                 if os.name == 'nt':
                     process.kill()

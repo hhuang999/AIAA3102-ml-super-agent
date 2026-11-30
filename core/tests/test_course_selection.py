@@ -77,3 +77,27 @@ def test_keep_published_ensemble_and_prune_old_generation(tmp_path, monkeypatch)
     (ck/"checkpoint.json").write_text(json.dumps({"sha256":"b"*64}))
     prune_obsolete_checkpoints(ck)
     assert not (ck/("a"*64)).exists() and (ck/("b"*64)).is_file()
+
+
+def test_content_gate_only_uses_validation_and_complete_probability_vectors(tmp_path):
+    from superagent.assessment import _validate_course_content
+
+    spec, node = fixture(tmp_path)
+    n = node(0, [], True)
+    out = tmp_path / n.id / "out"
+    # A different test cohort can legitimately receive one class throughout.
+    pd.DataFrame({"id": list("abcde"), "label": ["1"] * 5}).to_csv(out / "predictions.csv", index=False)
+    _validate_course_content(spec, out, .95)
+    spec.probability = True
+    spec.metric = "log_loss"
+    spec.classes = ["01", "1", "z"]
+    spec.columns = ["id", *spec.classes]
+    p = np.tile([[.8, .1, .1], [.1, .8, .1]], (50, 1))
+    frame = pd.DataFrame(p, columns=spec.classes, index=spec.truth.index.rename("id"))
+    frame.to_csv(out / "val_predictions.csv")
+    _validate_course_content(spec, out, .95)  # constant last probability column is valid
+    frame.loc[:, :] = [.1, .8, .1]
+    frame.to_csv(out / "val_predictions.csv")
+    import pytest
+    with pytest.raises(ValueError, match="constant validation probability"):
+        _validate_course_content(spec, out, .95)

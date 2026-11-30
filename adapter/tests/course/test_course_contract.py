@@ -101,3 +101,20 @@ def test_explicit_template_restores_id_column_order_and_values(tmp_path):
     write_csv(canonical, ["id", "label"], [{"id": "02", "label": "0"}, {"id": "1", "label": "1"}])
     restore(canonical, submitted, read_json(tmp_path / "private/submission_map.json"))
     assert read_csv(submitted) == (["sample_id", "answer"], [{"sample_id": "1", "answer": "1"}, {"sample_id": "02", "answer": "0"}])
+
+
+@pytest.mark.parametrize("unsupported", ["balanced accuracy", "ROC-AUC"])
+def test_known_unsupported_designation_stops_before_model(tmp_path, unsupported):
+    source = tmp_path / "raw"
+    source.mkdir()
+    write_csv(source / "train.csv", ["x", "label"], [{"x": i, "label": i % 2} for i in range(6)])
+    write_csv(source / "test.csv", ["x"], [{"x": 0}])
+    (source / "README.md").write_text("Train using cross entropy. Designated metric: " + unsupported + ".")
+    profile = scan_folder(source)
+    with patch.object(interactive, "CoreModelWriter", side_effect=AssertionError("unneeded paid call")):
+        draft, writer = interactive.write_spec_draft(interactive.Page(say=lambda _: None), profile,
+                                                      interactive.build_parser().parse_args([]), tmp_path)
+    assert writer is None
+    spec, issues = build_spec(draft, profile)
+    assert issues and unsupported.lower() in spec["metric"]
+    assert any("Unsupported designated metric" in issue for issue in issues)

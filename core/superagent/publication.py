@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from .artifacts import payload_hash
-from .utils import atomic_write_json, new_id
+from .utils import atomic_write_json, new_id, now_iso
 
 
 def version(root):
@@ -62,6 +62,21 @@ def commit_course_bundle(root, bundle, best, info, spec, deadline):
     atomic_write_json(bundle / "status.json", fields)
     manifest = {p.relative_to(bundle).as_posix(): payload_hash(p, deadline)
                 for p in bundle.rglob("*") if p.is_file()}
+    # This receipt becomes visible with the pointer. Carry it through later versions
+    # even when retention removes the first version's weights.
+    first = (previous or {}).get("first_delivery")
+    if first is None and previous is None:
+        from .llm.ledger import Ledger
+        ledger_path = Path(os.environ.get("SUPERAGENT_COURSE_LEDGER", root / "logs/operations.sqlite"))
+        account = Ledger(ledger_path).summary() if ledger_path.is_file() else {}
+        started = os.environ.get("SUPERAGENT_COURSE_STARTED")
+        first = dict(version_id=bundle.name, score=score, sealed_at=now_iso(),
+                     elapsed_seconds=time.monotonic() - float(started) if started is not None else None,
+                     known_cost=account.get("known_cost"), risk_reserve=account.get("risk_reserve"))
+    if first is not None:
+        info["first_delivery"] = first
+        atomic_write_json(final / "source.json", info)
+        manifest["final/source.json"] = payload_hash(final / "source.json", deadline)
     atomic_write_json(bundle / "manifest.json", manifest)
     if deadline is not None and time.monotonic() >= deadline:
         return previous or {"available": False, "reason": "publication deadline"}

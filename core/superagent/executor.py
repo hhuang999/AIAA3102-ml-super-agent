@@ -253,7 +253,7 @@ class Executor:
 
     def run(self, node_id: str, code: str, timeout: float, abort: threading.Event | None = None,
             smoke_timeout: float | None = None, trial_env: Mapping[str,str] | None = None,
-            inference_inputs: tuple[str, ...] | None = None, probability: bool = False) -> ExecResult:
+            inference_inputs: tuple[str, ...] | None = None, probability: bool = False, *, verification_spec=None) -> ExecResult:
         """Run ``code`` as ``solution.py`` in the node's run directory (acquires a slot).
 
         With ``smoke_timeout``, the script first runs with ``SUPERAGENT_SMOKE=1``; when that run
@@ -303,7 +303,8 @@ class Executor:
             if inference_inputs is not None and not res.error_type and res.exit_code == 0:
                 from .artifacts import verify
                 from .utils import atomic_write_json
-                res.artifact_verification = verify(self, run_dir, slot, deadline, abort, inference_inputs, probability)
+                res.artifact_verification = verify(self, run_dir, slot, deadline, abort, inference_inputs, probability,
+                                                   spec=verification_spec)
                 atomic_write_json(run_dir/"artifact_verification.json",res.artifact_verification)
                 if not res.artifact_verification["passed"]:
                     res.error_type, res.error_message = "ArtifactError", res.artifact_verification["error"]

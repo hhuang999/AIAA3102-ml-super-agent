@@ -282,12 +282,18 @@ class AdaptiveController(Controller):
 
     def on_step_finished(self, state, timing) -> None:
         capped = self.cost_rule.capped_cost(state)
+        ledger = getattr(self.ctx.gateway, "ledger", None)
+        account = ledger.summary() if getattr(ledger, "ordinary_limit", None) is not None else None
+        if account:
+            capped = account["known_cost"] * self.cost_rule.rate
         point = {
             "nodes": state.nodes_total,
             "elapsed_secs": round(state.elapsed_secs, 1),
             "cost": round(capped, 6),
             "best_score": state.best_score,
         }
+        if account:
+            point["risk_reserve"] = round(account["risk_reserve"] * self.cost_rule.rate, 6)
         with self._lock:
             self._cost_curve.append(point)
 
@@ -444,8 +450,10 @@ class AdaptiveController(Controller):
             return n.ok and (n.artifact_verification or {}).get("passed") and n.has_artifacts
 
         champion = next((n for n in ctx.tree.sorted_ok() if verified(n)), None)
-        if kind == "repair" and champion is None and account.get("rescue_operation") is None:
-            if node.code and node.error_type and (node.error_message or node.failure_reasons):
+        if kind == "repair" and champion is None and node.code and node.error_type and (node.error_message or node.failure_reasons):
+            from ..llm.ledger import operation_signature
+            if (account.get("rescue_operation") is None
+                    or account.get("suspended_rescue_signature") == operation_signature(kind, node, ctx)):
                 return "rescue"
         if kind != "refine" or not verified(node) or champion is None:
             return None
@@ -485,8 +493,10 @@ class AdaptiveController(Controller):
                 if spec.probability:
                     mixed = (child + best) / 2
                 else:
+                    if not all(n.artifact_verification.get("probabilities_verified") for n in (champion, node)):
+                        return None
                     pairs = [_load_prob_sidecar(output(n), spec.columns[0], list(ids),
-                                               spec.test_ids, spec.classes) for n in (champion, node)]
+                                               spec.test_ids, spec.classes, literal=True) for n in (champion, node)]
                     if any(pair is None for pair in pairs):
                         return None
                     mixed = np.asarray(spec.classes)[(pairs[0][0] + pairs[1][0]).to_numpy().argmax(1)]

@@ -167,7 +167,7 @@ def show_profile(page, profile):
 def write_spec_draft(page, profile, args, job):
     draft = heuristic_draft(profile)
     _, problems = build_spec(draft, profile)
-    if not problems or args.no_llm:
+    if not problems or args.no_llm or str(draft.get('metric')).startswith('unsupported:'):
         page.say('按文件名和列名规则生成规格（不调用模型）。')
         return draft, None
     if not os.environ.get(core_llm_config(args.core_config)['api_key_env']):
@@ -329,7 +329,7 @@ def run_core(page, task, private, run, args, extra, launcher):
     watcher = threading.Thread(target=watch_status, args=(page, run / 'core' / 'status.json', stop), daemon=True)
     watcher.start()
     try:
-        deadline_arg = {'deadline': args.course_deadline} if launcher is launch_core else {}
+        deadline_arg = {'deadline': args.course_deadline, 'course_started': args.course_started} if launcher is launch_core else {}
         return launcher(task, private, run, config=args.core_config, seed=args.seed, extra_args=extra, **deadline_arg)
     finally:
         stop.set()
@@ -369,6 +369,7 @@ def build_parser():
 def main(argv=None, *, ask=input, say=print, launcher=launch_core):
     args = build_parser().parse_args(argv)
     started = time.monotonic()
+    args.course_started = started
     page = Page(ask, say, args.yes)
     load_env()
     if args.core_config:

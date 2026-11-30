@@ -67,13 +67,28 @@ def _objective(profile):
     return f'Classify rows of the {profile["name"]} dataset.'
 
 
+METRICS = {
+    'macro_f1': r'\bmacro[ _-]?(?:averaged[ _-]?)?f[ _-]?1\b|\bf[ _-]?1[ _-]?macro\b',
+    'log_loss': r'\blog[ _-]?loss\b|\bcross[ _-]?entropy\b',
+    'accuracy': r'\baccuracy\b',
+}
+
+
 def _metric(profile):
-    text = ' '.join(profile['docs'].values()).lower()
-    choices = [name for name, pattern in (
-        ('macro_f1', r'\bmacro[ _-]?(?:averaged[ _-]?)?f[ _-]?1\b|\bf[ _-]?1[ _-]?macro\b'),
-        ('log_loss', r'\blog[ _-]?loss\b|\bcross[ _-]?entropy\b'),
-        ('accuracy', r'\baccuracy\b'),
-    ) if re.search(pattern, text)]
+    # Prefer the announced scoring rule over an incidental mention of a training loss.
+    text = '\n'.join(profile['docs'].values()).casefold().replace('**', '').replace('`', '')
+    declarations = re.findall(
+        r'\b(?:metric\s*(?:is\b|[:=])|rank(?:ed)?\s+(?:using|by))\s*([^.;\n]+)', text)
+    if declarations:
+        names = set()
+        for declaration in declarations:
+            value = re.sub(r'^(?:the\s+)?(?:test\s+)?(?:classification\s+)?', '', declaration.strip())
+            matched = [name for name, pattern in METRICS.items() if re.match(pattern, value)]
+            if len(matched) != 1:
+                return 'unsupported: ' + declaration.strip()
+            names.update(matched)
+        return next(iter(names)) if len(names) == 1 else None
+    choices = [name for name, pattern in METRICS.items() if re.search(pattern, text)]
     return choices[0] if len(choices) == 1 else None if choices else 'accuracy'
 
 
@@ -171,6 +186,8 @@ def llm_prompt(profile, draft):
 def llm_draft(profile, ask):
     """``ask(system, user, schema)`` returns a dict. The rule draft fills anything left out."""
     draft = heuristic_draft(profile)
+    if str(draft.get('metric')).startswith('unsupported:'):
+        return draft
     answer = ask(SYSTEM, llm_prompt(profile, draft), llm_schema())
     merged = dict(draft)
     for key in DRAFT_FIELDS:
@@ -216,7 +233,9 @@ def build_spec(draft, profile):
             'input_format': fmt, 'feature_columns': list(draft.get('feature_columns') or []),
             'target': draft.get('target'), 'objective': (draft.get('objective') or '').strip()}
     spec['metric'] = draft.get('metric', 'accuracy')
-    if spec['metric'] not in ('accuracy', 'macro_f1', 'log_loss'):
+    if str(spec['metric']).startswith('unsupported:'):
+        problems.append(f"Unsupported designated metric: {spec['metric'][13:]}")
+    elif spec['metric'] not in ('accuracy', 'macro_f1', 'log_loss'):
         problems.append('需要从公开题面确定评估指标。')
     if draft.get('split_kind') in ('group', 'time'):
         spec['split_kind'] = draft['split_kind']

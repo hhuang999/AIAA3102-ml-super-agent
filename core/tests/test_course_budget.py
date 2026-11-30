@@ -142,7 +142,7 @@ def test_late_complement_compares_frozen_blend_to_champions_actual_labels(tmp_pa
     ledger.finish(held, None, {}, "transport_error")
     ctrl = AdaptiveController(ctx)
     ids = [str(i) for i in range(8)]
-    ctx.task_spec = TaskSpec("accuracy", ["0","1"], ["id","label"], pd.Series(["0"]*8, index=ids),
+    ctx.task_spec = TaskSpec("accuracy", ["01","1"], ["id","label"], pd.Series(["01"]*8, index=ids),
                              ["test"], "p", "hash", False)
     ctx.task_spec.validation_blocks = [ids[:4], ids[4:]]
     for score, confidence in [(0.75,[.8,.8,.8,.45]), (0.5,[.4,.4,.6,.85])]:
@@ -152,11 +152,83 @@ def test_late_complement_compares_frozen_blend_to_champions_actual_labels(tmp_pa
         values = confidence * 2
         directory = ctx.executor.run_dir(n.id) / "out"
         directory.mkdir(parents=True)
-        pd.DataFrame({"id":ids,"label":["0" if x >= .5 else "1" for x in values]}).to_csv(directory/"val_predictions.csv",index=False)
-        pd.DataFrame({"id":ids,"0":values,"1":[1-x for x in values]}).to_csv(directory/"val_probabilities.csv",index=False)
-        pd.DataFrame({"id":["test"],"0":[.6],"1":[.4]}).to_csv(directory/"test_probabilities.csv",index=False)
+        pd.DataFrame({"id":ids,"label":["01" if x >= .5 else "1" for x in values]}).to_csv(directory/"val_predictions.csv",index=False)
+        pd.DataFrame({"id":ids,"01":values,"1":[1-x for x in values]}).to_csv(directory/"val_probabilities.csv",index=False)
+        pd.DataFrame({"id":["test"],"01":[.6],"1":[.4]}).to_csv(directory/"test_probabilities.csv",index=False)
+    assert ctrl.choose(build_state(ctx), reserve=False)[0] is None
+    for model in ctx.tree.sorted_ok():
+        model.artifact_verification["probabilities_verified"] = True
     selected, _ = ctrl.choose(build_state(ctx), reserve=False)
     assert selected.parent is n and selected.permit == "complement"
     n.structured_plan = None
     selected, log = ctrl.choose(build_state(ctx), reserve=False)
     assert selected is None and log["reason"] == "no_deliverable_action"
+
+
+def test_only_the_suspended_first_rescue_can_resume_at_tail(tmp_path):
+    from superagent.llm.ledger import operation_signature
+
+    cfg = course_config()
+    ctx = make_ctx(tmp_path)
+    ctx.cfg["control"]["cost_cap"] = cfg["control"]["cost_cap"]
+    ledger = Ledger(tmp_path / "ops.sqlite")
+    ledger.configure_budget(cfg["control"]["cost_cap"])
+    ctx.gateway = SimpleNamespace(ledger=ledger)
+    ctrl = AdaptiveController(ctx)
+    hold = ledger.begin(None, "front", "initial", "s", 16)
+    ledger.finish(hold, 16, {}, "received")
+    nodes = [mk(ctx.tree, "draft", ctx.tree.root, failed=True, code="x=1", error_type="KeyError",
+                error_message="missing x") for _ in range(2)]
+    original = nodes[0]
+    signature = operation_signature("repair", original, ctx)
+    op = ledger.claim(signature)
+    attempt = ledger.begin(op, "repair", "c", "s", .1, permit="rescue")
+    ledger.finish(attempt, None, {}, "rate_limited")
+    ledger.state(op, "suspended", 0)
+    choice, _ = ctrl.choose(build_state(ctx), reserve=False)
+    assert choice.parent is original and choice.permit == "rescue"
+    assert ledger.claim(signature) == op
+    assert ledger.begin(op, "repair", "d", "s", .1, permit=choice.permit)
+    ledger.state(op, "abandoned")
+    assert ctrl.choose(build_state(ctx), reserve=False)[0] is None
+
+
+def test_first_package_and_curve_include_front_and_keep_first_receipt(tmp_path, monkeypatch):
+    from superagent import publication
+
+    cfg = course_config()
+    ctx = make_ctx(tmp_path / "ctx")
+    ctx.cfg["control"]["cost_cap"] = cfg["control"]["cost_cap"]
+    ledger = Ledger(tmp_path / "job.sqlite")
+    ledger.configure_budget(cfg["control"]["cost_cap"])
+    front = ledger.begin(None, "front", "front", "s", .3)
+    ledger.finish(front, .2, {}, "received")
+    ledger.begin("worker", "reviewer", "c", "s", .1)
+    monkeypatch.setenv("SUPERAGENT_COURSE_LEDGER", str(ledger.path))
+    monkeypatch.setenv("SUPERAGENT_COURSE_STARTED", str(monotonic()-3))
+    ctx.gateway = SimpleNamespace(ledger=ledger)
+    ctrl = AdaptiveController(ctx)
+    ctrl.on_step_finished(build_state(ctx), None)
+    assert ctrl._cost_curve[-1]["cost"] == .2 and ctrl._cost_curve[-1]["risk_reserve"] == .1
+    spec = SimpleNamespace(signature="contract", maximize=True)
+    best = SimpleNamespace(node_id="n", score=.5)
+    current = []
+    monkeypatch.setattr(publication, "latest", lambda root: current[-1] if current else None)
+    def stage(score):
+        bundle = publication.version(tmp_path)
+        (bundle / "final/members/n").mkdir(parents=True)
+        info = dict(validation={"score": score}, members=[{"node_id": "n", "dir": "n"}],
+                    kind="single", method="single", metric="accuracy")
+        return publication.commit_course_bundle(tmp_path, bundle, best, info, spec, None)
+    def fail(root, directory):
+        raise OSError("interrupted pointer switch")
+    monkeypatch.setattr(publication, "publish", fail)
+    with pytest.raises(OSError):
+        stage(.5)
+    assert not current
+    monkeypatch.setattr(publication, "publish", lambda root, directory:
+                        current.append(json.loads((directory / "source.json").read_text())))
+    first = stage(.5)["first_delivery"]
+    assert first["known_cost"] == .2 and first["risk_reserve"] == .1 and first["elapsed_seconds"] >= 3
+    assert stage(.5)["first_delivery"] == first and len(current) == 1
+    assert stage(.7)["first_delivery"] == first and len(current) == 2

@@ -514,6 +514,7 @@ def _write_member(final_dir: Path, c: Candidate, *, materialize=False) -> str:
                     payload_hash(d / name) != sha for name, sha in fixed.items()
                 ):
                     raise ValueError("member changed since isolated replay")
+                atomic_write_json(d / "artifact_verification.json", receipt)
             else:
                 os.symlink(os.path.relpath(md, d), link)
     elif materialize:

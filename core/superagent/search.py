@@ -805,7 +805,8 @@ class SearchController:
         res = ctx.executor.run(node.id, node.code, limit, abort=ctx.stop_event if formal else ctx.hard_event if ctx.stop_reason == "interrupted" else None,
                                smoke_timeout=smoke,trial_env=env,
                                inference_inputs=ctx.task_spec.inference_inputs if ctx.task_spec and not formal else None,
-                               probability=ctx.task_spec.probability if ctx.task_spec else False)
+                               probability=ctx.task_spec.probability if ctx.task_spec else False,
+                               **({"verification_spec": ctx.task_spec} if ctx.flags.get("course") else {}))
         if not res.error_type:
             node.checkpoint, checkpoint_error = self._read_checkpoint(node, sig)
             if node.rung:

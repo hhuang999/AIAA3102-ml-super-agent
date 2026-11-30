@@ -200,6 +200,20 @@ def _classification_diagnostic(ctx: RunContext, node: Node, output: Path, info: 
         node.complementarity = float(np.mean((old != truth) & (new == truth)))
 
 
+def _validate_course_content(spec, output, threshold):
+    """Assess suspicious constant outputs on validation, including whole probability vectors."""
+    if spec.probability:
+        values = spec.predictions(output / "val_predictions.csv", spec.truth.index, ordered=False)
+        if len(values) > 2:
+            _, counts = np.unique(values, axis=0, return_counts=True)
+            if counts.max() / len(values) > threshold:
+                raise ValueError("constant validation probability vectors")
+    else:
+        content = check_content(output / "val_predictions.csv", None, float(threshold))
+        if not content.ok:
+            raise ValueError(f"constant or placeholder validation predictions: {content.message}")
+
+
 def assess(ctx: RunContext, node: Node, res: ExecResult) -> dict[str, object]:
     """Fill in the node's result fields. Returns extra details for the decision log."""
     if ctx.task_spec is not None:
@@ -214,9 +228,7 @@ def assess(ctx: RunContext, node: Node, res: ExecResult) -> dict[str, object]:
             try:
                 node.score = ctx.task_spec.grade(output)
                 if ctx.flags.get("course") and not ctx.flags.get("recipe_nodes", {}).get(node.id):
-                    content = check_content(output / "predictions.csv", None, float(ctx.cfg["assessment"]["constant_ratio_threshold"]))
-                    if not content.ok:
-                        raise ValueError(f"constant or placeholder predictions: {content.message}")
+                    _validate_course_content(ctx.task_spec, output, ctx.cfg["assessment"]["constant_ratio_threshold"])
                 if not (ctx.flags.get("formal") or ctx.flags.get("course")):
                     truth = ctx.task_spec.truth.rename_axis(ctx.task_spec.columns[0])
                     import pandas as pd

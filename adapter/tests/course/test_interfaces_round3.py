@@ -23,6 +23,62 @@ def prepared(tmp_path):
     return task, private, tmp_path / 'run'
 
 
+def test_recover_collection_after_receipt_write_failure(prepared, monkeypatch):
+    from superagent_adapter.course.back import collect as backend
+    task, private, run = prepared
+    launch_synthetic(task, private, run, 'single')
+    original = backend.write_json
+    def disk_full(path, data):
+        if Path(path) == run / 'adapter/collection.json':
+            raise OSError(28, "receipt volume full")
+        return original(path, data)
+    with monkeypatch.context() as patcher:
+        patcher.setattr(backend, "write_json", disk_full)
+        with pytest.raises(OSError):
+            collect_result(task, private, run)
+    before = digest(run / 'delivery/predictions.csv')
+    recovered = collect_result(task, private, run)
+    assert recovered["collection"]["valid_solution"]
+    assert collect_result(task, private, run) == recovered
+    assert digest(run / 'delivery/predictions.csv') == before
+    (run / 'delivery/predictions.csv').write_text('changed')
+    with pytest.raises(ValueError, match='changed'):
+        collect_result(task, private, run)
+
+
+def test_runner_uses_remaining_time_and_reaps_stalled_core(prepared, monkeypatch):
+    import os
+    import subprocess
+    import time
+    from superagent_adapter.course import runner
+    task, private, run = prepared
+    class Child:
+        pid = 24680
+        returncode = None
+        waits = []
+        def wait(self, timeout=None):
+            self.waits.append(timeout)
+            if len(self.waits) == 1:
+                raise subprocess.TimeoutExpired("fixture", timeout)
+            self.returncode = -15
+            return self.returncode
+        def terminate(self):
+            pass
+    child = Child()
+    monkeypatch.setattr(runner.subprocess, 'Popen', lambda *a, **k: child)
+    if os.name != 'nt':
+        monkeypatch.setattr(runner.os, 'killpg', lambda *args: None)
+    # The UI began 60 s ago with a 100 s allowance; 40 s remain at preflight.
+    deadline = time.monotonic() + 40
+    monkeypatch.setattr(runner, "preflight", lambda *a, **k: {"ready":True,"core_info":{}})
+    monkeypatch.setattr(runner, "runtime_snapshot", lambda **k: {"config_sha256":None})
+    receipt = launch_core(task, private, run, deadline=deadline, extra_args=['--time-limit-secs','100'])
+    index = receipt['command'].index('--time-limit-secs')
+    assert 30 <= int(receipt['command'][index+1]) <= 36
+    assert receipt['state'] == 'interrupted' and receipt['returncode'] == -15
+    assert all(0 <= wait < 40 for wait in child.waits)
+
+
 def invoke(prepared, *extra):
     task, private, run = prepared
     output = io.StringIO()

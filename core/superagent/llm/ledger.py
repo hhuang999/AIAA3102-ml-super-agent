@@ -22,6 +22,10 @@ def fingerprint(value):
     ).hexdigest()
 
 
+def operation_signature(action, parent, ctx):
+    return fingerprint([action, parent.id, parent.code, ctx.task_desc, ctx.cfg["llm"]])
+
+
 class DeferredCall(LLMUnavailableError):
     """No send: the route needs to cool down or the operation has no retry budget."""
 
@@ -328,13 +332,17 @@ class Ledger:
             known, unknown, reserved = db.execute(
                 "SELECT COALESCE(sum(cost),0),count(CASE WHEN cost IS NULL THEN 1 END),COALESCE(sum(CASE WHEN cost IS NULL THEN reserve ELSE 0 END),0) FROM attempts"
             ).fetchone()
-            rescue = db.execute("SELECT op FROM tail_rescue WHERE slot=1").fetchone()
+            rescue = db.execute(
+                "SELECT r.op, o.signature, o.status FROM tail_rescue r "
+                "LEFT JOIN ops o ON o.id=r.op WHERE r.slot=1"
+            ).fetchone()
             pending = db.execute(
                 "SELECT id,status,available FROM ops WHERE status IN ('active','suspended','generated')"
             ).fetchall()
         return dict(
             known_cost=known,
             rescue_operation=rescue[0] if rescue else None,
+            suspended_rescue_signature=rescue[1] if rescue and rescue[2] == "suspended" else None,
             unknown_or_inflight=unknown,
             risk_reserve=reserved,
             unfinished_operations=pending,

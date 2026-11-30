@@ -102,7 +102,7 @@ def _published_core(core):
     """Follow only the Core-owned, one-hop pointer to a complete version of this run."""
     final = core / 'final'
     if not final.is_symlink():
-        return core, {}
+        return core, {}, None
     target = Path(os.readlink(final))
     if (len(target.parts) != 3 or target.parts[0] != 'submissions' or target.parts[2] != 'final'
             or not target.parts[1].startswith('version-')):
@@ -111,16 +111,26 @@ def _published_core(core):
         raise ValueError('Linked component inside course version')
     bundle = core / target.parent
     sealed = read_json(inside_file(bundle, 'manifest.json'))
+    actual = set()
+    for path in bundle.rglob('*'):
+        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            raise ValueError('Unexpected linked or special file in course publication')
+        if path.is_file() and path != bundle / 'manifest.json':
+            actual.add(path.relative_to(bundle).as_posix())
+    if actual != set(sealed):
+        raise ValueError('Course publication file list differs from its manifest')
     for name, checksum in sealed.items():
         if digest(inside_file(bundle, name)) != checksum:
             raise ValueError('Course publication changed after commit')
-    return bundle, read_json(inside_file(bundle, 'status.json'))
+    return bundle, read_json(inside_file(bundle, 'status.json')), sealed
 
 
 def collect_result(task_dir, private_dir, run_dir):
     run = Path(run_dir).resolve()
     with job_lock(run / 'adapter/collection.guard'):
         if (run / 'delivery').exists():
+            if read_json(Path(private_dir) / 'manifest.json').get('core_interface_version', '0.1') != '1.1':
+                raise ValueError('Collected legacy outputs are immutable; use a new run')
             return _restore_delivery(run, Path(private_dir))
         with tempfile.TemporaryDirectory(prefix='.collection-', dir=run) as temporary:
             destination = Path(temporary) / 'delivery'
@@ -156,7 +166,7 @@ def _collect_result(task_dir, private_dir, run_dir, destination):
         runtime = read_json(runtime_path)
     destination.mkdir()
     core = run / 'core'
-    result_core, snapshot = _published_core(core)
+    result_core, snapshot, sealed_files = _published_core(core)
     issues, status, summary = [], None, {}
     supported = False
     try:
@@ -197,7 +207,7 @@ def _collect_result(task_dir, private_dir, run_dir, destination):
         if status['interface_version'] == '1.1':
             selected_result, artifacts, solution_mode = collect_core11(
                 result_core, destination, status, partial, task / m['prediction_template'],
-                m['task']['target'], m['task']['classes'], m['task']['metric']['name'])
+                m['task']['target'], m['task']['classes'], m['task']['metric']['name'], sealed_files=sealed_files)
             if selected_result['source'] == 'best_partial':
                 issues.append('Finalization incomplete; preserved the validated best single solution as a partial result')
             if not artifacts:
@@ -257,6 +267,10 @@ def _collect_result(task_dir, private_dir, run_dir, destination):
                 _copy_tree(core / name, destination / ('core_' + name))
             except (ValueError, OSError) as exc:
                 issues.append(f'Could not preserve Core {name}: {exc}')
+    front_calls = private.parent / 'front/logs/llm_calls.jsonl'
+    if front_calls.is_file() and not front_calls.is_symlink():
+        (destination / 'front_logs').mkdir()
+        shutil.copyfile(front_calls, destination / 'front_logs/llm_calls.jsonl')
     ledger_path = private.parent / 'operations.sqlite'
     if ledger_path.is_file():
         with closing(sqlite3.connect(ledger_path.as_uri() + '?mode=ro', uri=True)) as source:
@@ -270,7 +284,8 @@ def _collect_result(task_dir, private_dir, run_dir, destination):
     sealed = {p.relative_to(destination).as_posix():digest(p) for p in destination.rglob('*') if p.is_file()}
     collection = {'valid_solution': valid, 'partial': partial, 'issues': issues,
                   'final_choice':choice, 'selected_result':selected_result, 'saved_model_artifacts_present':artifacts,
-                  'solution_mode':solution_mode, 'inference_only_verified':False,
+                  'solution_mode':solution_mode,
+                  'inference_only_verified':bool(valid and (selected_result or {}).get('members_reloaded_and_verified')),
                   'full_script_replay_verified':False, 'combination_replay_verified':False, 'core_returncode':launch['returncode'],
                   'execution_kind':launch['execution_kind'], 'files_sha256':sealed}
     evidence = {'schema_version':'0.1', 'task':m['task'], 'policy':m['policy'], 'core_status':status,

@@ -10,7 +10,7 @@ from typing import Any
 from .codegen import CodeGenerator, Extracted
 from .context import RunContext
 from .errors import StructuredOutputError, LLMUnavailableError
-from .llm.ledger import fingerprint, PermanentCall
+from .llm.ledger import fingerprint, operation_signature, PermanentCall
 from .planner import render_plan, structured_plan
 from .prompts import blocks, builders
 from .scheduling import synthesis_representatives
@@ -121,7 +121,7 @@ class Operators:
         ledger = getattr(self.ctx.gateway, "ledger", None)
         if not ledger:
             return self._generate(action,parent)
-        sig=fingerprint([action,parent.id,parent.code,self.ctx.task_desc,self.ctx.cfg["llm"]])
+        sig = operation_signature(action, parent, self.ctx)
         op=ledger.claim(sig)
         self.ctx._local.operation_id=op
         try:
@@ -459,7 +459,8 @@ class Operators:
             details["codegen"] = "full_script"
             details["fallback"] = "no_parent_code"
             system, user = builders.repair_from_plan(ctx.task_desc, ctx.data_preview, parent.plan, rules)
-            r = self.codegen.full_script("repair_coder", system, user, node_id)
+            r = self.codegen.full_script("repair_coder", system, user, node_id,
+                                         **({"max_attempts": 1} if ctx.flags.get("course") else {}))
             node = self._new_node(node_id, "repair", parent, r.extracted.plan if r.extracted else parent.plan, r.extracted.code if r.extracted else "")
             if r.extracted is None:
                 self._codegen_failure(node, r.last_reply)
