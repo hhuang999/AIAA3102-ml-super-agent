@@ -29,8 +29,13 @@ pretrained:
   mode: "catalog"
   # Inherits default ./pretrained_cache or SUPERAGENT_PRETRAIN_DIR when unset.
 
+experience:
+  vector:
+    enabled: false
+
 control:
   cost_cap:
+    ordinary_limit: 16.0
     mode: "enforce"
     limit: 20.0
     currency: "CNY"

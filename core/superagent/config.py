@@ -175,6 +175,12 @@ def build_config(
         if path is None:
             raise ConfigError(f"unknown option '{name}'")
         set_path(cfg, path, value)
+    cap = cfg["control"]["cost_cap"]
+    if cap["ordinary_limit"] and not (
+        cap["rate_to_cap_currency"] > 0 and cap["mode"] == "enforce"
+        and 0 < cap["ordinary_limit"] <= cap["limit"] * (cap["warn_fraction"] if cap["stop_on_warning"] else 1)
+    ):
+        raise ConfigError("ordinary_limit must fit inside the enforced paid budget")
     runner = cfg["verification"]["runner"]
     if runner not in ("legacy", "bubblewrap") or cfg["verification"]["timeout_seconds"] <= 0:
         raise ConfigError("verification requires legacy/bubblewrap and a positive timeout_seconds")

@@ -262,6 +262,7 @@ control:
     recent_steps: 8                # Number of recent steps used to estimate step times.
   cost_cap:                        # Finishes the search before the recorded model cost passes a limit.
     mode: "enforce"                # off | observe | enforce
+    ordinary_limit: 0.0            # Zero keeps the existing search policy.
     limit: 20.0                    # In the cap currency.
     currency: "CNY"
     rate_to_cap_currency: 1.0      # Cap-currency units per unit of llm.currency.

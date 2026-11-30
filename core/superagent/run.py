@@ -182,7 +182,7 @@ def run_task(
             task = check_task_dir(task_dir)
             key_env = str(cfg["llm"]["api_key_env"])
             api_key = os.environ.get(key_env, "")
-            if not api_key and not formal:
+            if not api_key and not formal and not (task / "task.yaml").is_file():
                 raise InvalidInputError(f"environment variable {key_env} is not set (it can also be put in a .env file)")
             if num_cpus is not None and parallel is None and int(cfg["resources"]["num_cpus"]) >= 1:
                 if int(cfg["resources"]["parallel"]) > int(cfg["resources"]["num_cpus"]):
@@ -221,6 +221,10 @@ def run_task(
             d.mkdir(parents=True, exist_ok=True)
             return d
 
+        spec = load_spec(task, paths.prepared)
+        course = bool(spec and spec.course and not formal)
+        if not api_key and not (formal or course):
+            raise InvalidInputError(f"environment variable {key_env} is not set")
         run_id = new_id() if formal else None
         if formal:
             from .llm.async_transport import AsyncDeepSeekTransport
@@ -228,18 +232,21 @@ def run_task(
             slots = cfg["llm"]["max_in_flight"] or cfg["resources"]["parallel"]
             async_transport = AsyncDeepSeekTransport(cfg["llm"]["base_url"], api_key, cfg["llm"]["request_limits"], slots)
             tr = async_transport
+        elif course and not api_key:
+            tr = None
         else:
             tr = OpenAITransport(cfg["llm"]["base_url"], api_key, float(cfg["llm"]["request_timeout_seconds"]))
-        gateway = LLMGateway(cfg["llm"], paths.llm_calls, tr, should_abort=should_abort, prompt_log_dir=prompt_dir, run_id=run_id)
+        cap = cfg["control"]["cost_cap"]
+        shared_ledger = os.environ.get("SUPERAGENT_COURSE_LEDGER") if not formal and cap.get("ordinary_limit") else None
+        gateway = LLMGateway(cfg["llm"], paths.llm_calls, tr, should_abort=should_abort,
+                             prompt_log_dir=prompt_dir, run_id=run_id, ledger_path=shared_ledger)
 
-        cap=cfg["control"]["cost_cap"]
-        if not formal and cap["mode"]=="enforce" and cap["limit"]>0:
-            gateway.ledger.limit=cap["limit"]/cap["rate_to_cap_currency"]
+        if not formal:
+            gateway.ledger.configure_budget(cap)
         raw_desc = (task / "description.md").read_text(encoding="utf-8", errors="replace")
-        spec = load_spec(task, paths.prepared)
         visible = paths.prepared
         manifest = None
-        if formal:
+        if formal or course:
             if spec is None:
                 raise InvalidInputError("single-model runs require task.yaml v1 and declared validation truth")
             from .inputs import prepare_inputs
@@ -263,7 +270,7 @@ def run_task(
         else:
             task_desc = raw_desc + "\n" + spec.prompt if spec else _clean_description(gateway, raw_desc)
         if spec is not None:
-            if not spec.inference_inputs and not formal:
+            if not spec.inference_inputs and not (formal or course):
                 raise InvalidInputError("task.yaml must declare inference_inputs for independent artifact verification")
             if higher_is_better is not None and higher_is_better != spec.maximize:
                 raise InvalidInputError("CLI metric direction contradicts task.yaml")
@@ -276,12 +283,14 @@ def run_task(
             hib, source = _judge_direction(gateway, task_desc), "llm"
         direction = Direction(hib)
 
-        if not formal:
+        if not manifest:
             prof = profile(visible, cfg["profiler"])
         sample = paths.prepared / SAMPLE_NAME
         sample_path = sample if sample.exists() and spec is None else None
         if sample_path is None and spec is None:
             log.warning("data/%s not found: prediction file format checks are skipped", SAMPLE_NAME)
+        if course and spec.modality:
+            prof.modalities = [spec.modality]
         mode = str(cfg["pretrained"]["mode"])
         local_dir = str(cfg["pretrained"]["local_dir"])
         cat = build_catalog("catalog" if formal and mode != "off" else mode, local_dir, prof.modalities)
@@ -297,7 +306,7 @@ def run_task(
             embedder = make_embedder(cfg["experience"], local_dir, paths.embedding_calls)
             experience = ExperienceStore(cfg["experience"], paths.records, embedder, background=True)
         tree = SearchTree(direction)
-        executor = Executor(paths.runs, paths.prepared, int(cfg["resources"]["parallel"]), int(cfg["resources"]["num_cpus"]),
+        executor = Executor(paths.runs, visible, int(cfg["resources"]["parallel"]), int(cfg["resources"]["num_cpus"]),
                             int(cfg["resources"]["num_gpus"]), offline_env(mode, local_dir, str(cfg["pretrained"]["hub_endpoint"])))
         intr.executor = executor
         ctx = RunContext(cfg=cfg, paths=paths, task_dir=task, direction=direction, direction_source=source, tree=tree,
@@ -308,6 +317,22 @@ def run_task(
         if intr.interrupted:
             ctx.stop_reason = "interrupted"
         ctx.task_spec = spec
+        if course:
+            from .inputs import build_task_facts
+            from .isolation import Bubblewrap
+
+            inference_view = out / "input_views/inference"
+            executor.inference_dir = inference_view
+            ctx.flags.update(course=True, input_manifest=manifest, recipe_nodes={}, local_only=not api_key)
+            ctx.flags["task_facts"] = build_task_facts(spec, manifest, {"modalities": prof.modalities}, None)
+            try:
+                executor.isolation = Bubblewrap(visible, inference_view, task.parent, num_gpus=executor.num_gpus)
+            except InvalidInputError as exc:
+                ctx.flags["local_only"] = True
+                log.warning("Only the built-in course recipe may run: %s", exc)
+            ctx.add_event("course_execution", None, "trusted recipe only" if ctx.flags["local_only"] else "isolated adaptive search")
+            atomic_write_json(paths.logs / "course_mode.json", {"local_only": ctx.flags["local_only"],
+                "isolated": executor.isolation is not None, "api_configured": bool(api_key)})
         from .llm.ledger import fingerprint
         if formal:
             from importlib.metadata import PackageNotFoundError, version
@@ -490,7 +515,7 @@ def _write_final(ctx: RunContext) -> dict[str, Any]:
     with ctx.tree.lock:
         top = list(ctx.tree.top_list)
     limit = int(ctx.cfg["ensemble"]["max_candidates"])
-    cands = [Candidate(rank=i, node_id=n.id, score=float(n.score), out_dir=ctx.executor.run_dir(n.id) / "out", code=n.code)
+    cands = [Candidate(rank=i, node_id=n.id, score=float(n.score), out_dir=ctx.executor.run_dir(n.id) / "out", code=n.code, verification=n.artifact_verification)
              for i, n in enumerate(top[:limit], 1) if n.score is not None]
     if getattr(ctx.control,"name",None)=="adaptive":
         import multiprocessing

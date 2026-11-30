@@ -324,6 +324,7 @@ class LLMGateway:
         sleep: Callable[[float], None] = time.sleep,
         *,
         run_id: str | None = None,
+        ledger_path: str | Path | None = None,
     ) -> None:
         self.cfg = llm_cfg
         self.calls_log_path = Path(calls_log_path) if calls_log_path else None
@@ -333,14 +334,15 @@ class LLMGateway:
         self._sleep = sleep
         self.ledger = (
             Ledger(
-                self.calls_log_path.with_name("operations.sqlite"),
+                ledger_path or self.calls_log_path.with_name("operations.sqlite"),
                 int(llm_cfg.get("operation_extra_sends", 2)),
                 rate_limit_retries=int(llm_cfg.get("operation_rate_limit_retries", 8)),
                 run_id=run_id,
             )
-            if self.calls_log_path
+            if self.calls_log_path or ledger_path
             else None
         )
+        self._offer = threading.local()
         self.formal = run_id is not None
         self.cooldown_until = 0.0
         self.endpoint_failure = None
@@ -352,7 +354,7 @@ class LLMGateway:
             try:
                 logs = self.calls_log_path.parent
                 task = logs.parent.name if logs.name == "logs" else logs.name
-                self._usage_ledger = UsageLedger(logs, task=task)
+                self._usage_ledger = UsageLedger(logs, task=task, source=self.ledger if ledger_path else None)
             except OSError as exc:
                 log.warning("usage ledger was not opened: %s", exc)
 
@@ -394,6 +396,13 @@ class LLMGateway:
 
     def _cost(self, group: Mapping[str, Any], pt: int | None, ct: int | None) -> float | None:
         return call_cost(group, pt, ct)
+
+    def restrict_offer(self):
+        self._offer.permit = None
+
+    def set_offer(self, permit, still_needed=None):
+        self._offer.permit = permit
+        self._offer.still_needed = still_needed
 
     def _receipt_cost(self, group, resp):
         cost = self._cost(group, resp.prompt_tokens, resp.completion_tokens)
@@ -521,7 +530,15 @@ class LLMGateway:
             sig = fingerprint(request)
             # UTF-8 bytes give a conservative input allowance for these text prompts.
             reserve = call_cost(group, sum(len(m["content"].encode()) + 32 for m in request["messages"]), request["max_tokens"])
-            attempt_id = self.ledger.begin(node_id, role, call_id, sig, reserve) if self.ledger else new_id()
+            metadata = dict(model=group["model"], ts=now_iso(), input_rate=group["input_price_per_million"],
+                            output_rate=group["output_price_per_million"],
+                            cache_rate=group.get("cached_input_price_per_million", group["input_price_per_million"]))
+            permit = getattr(self._offer, "permit", None)
+            still_needed = getattr(self._offer, "still_needed", None)
+            if permit and still_needed and not still_needed():
+                permit = None
+            attempt_id = self.ledger.begin(node_id, role, call_id, sig, reserve,
+                                           permit=permit, metadata=metadata) if self.ledger else new_id()
             attempt_counter[0] += 1
             attempt = attempt_counter[0]
             self._log_prompt(node_id, role, attempt, request["messages"])
@@ -544,13 +561,16 @@ class LLMGateway:
                     row = dict(attempt_id=attempt_id, prompt_tokens=late.prompt_tokens, completion_tokens=late.completion_tokens,
                                reasoning_tokens=late.reasoning_tokens, cached_tokens=late.cached_tokens,
                                cost=charge, provider_id=late.provider_id)
-                    self.ledger.finish(attempt_id, charge, row, "late_usage")
+                    if not self.ledger.finish(attempt_id, charge, row, "late_usage"):
+                        return
                     with self._lock:
                         self.totals["unknown_cost_attempts"] -= 1
                         self.totals["prompt_tokens"] += late.prompt_tokens
                         self.totals["completion_tokens"] += late.completion_tokens
                         self.totals["cost"] += charge
                     append_jsonl(self.calls_log_path.with_name("late_usage.jsonl"), row)
+                    if self._usage_ledger is not None and self._usage_ledger.source is not None:
+                        self._usage_ledger.refresh()
 
                 resp = self._call_transport(request, on_late=reconcile)
             except (TransientAPIError, FatalAPIError) as exc:

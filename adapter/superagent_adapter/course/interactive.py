@@ -17,12 +17,13 @@ import shlex
 import shutil
 import subprocess
 import threading
+import time
 
 from .back.collect import collect_result, evaluate_final
 from .back.outcome import write_outcome
 from .back.results import headline, result_files
 from .common import read_json, write_json
-from .front.llm import ADAPTER_DIR, CoreModelWriter, ensure_core_importable, load_env
+from .front.llm import ADAPTER_DIR, CoreModelWriter, core_llm_config, ensure_core_importable, load_env
 from .front.prepare import prepare_task
 from .front.scan import data_files, scan_folder
 from .front.spec_writer import build_spec, heuristic_draft, llm_draft, spec_to_draft
@@ -69,6 +70,9 @@ def clean_path(text):
     text = text.strip()
     if text.startswith('file://'):
         text = text[len('file://'):]
+    literal = Path(text.strip('"\'')).expanduser()
+    if literal.is_dir() or literal.drive:
+        return literal
     try:
         parts = shlex.split(text)
     except ValueError:
@@ -161,11 +165,17 @@ def show_profile(page, profile):
 
 
 def write_spec_draft(page, profile, args, job):
-    if args.no_llm:
+    draft = heuristic_draft(profile)
+    _, problems = build_spec(draft, profile)
+    if not problems or args.no_llm:
         page.say('按文件名和列名规则生成规格（不调用模型）。')
-        return heuristic_draft(profile), None
+        return draft, None
+    if not os.environ.get(core_llm_config(args.core_config)['api_key_env']):
+        page.say('未配置 API key，采用规则草稿。')
+        return draft, None
     try:
-        writer = CoreModelWriter(job / 'front' / 'logs' / 'llm_calls.jsonl', args.core_config)
+        writer = CoreModelWriter(job / 'front' / 'logs' / 'llm_calls.jsonl', args.core_config,
+                                 deadline=getattr(args, 'course_deadline', None))
     except Exception as exc:  # noqa: BLE001 - any setup failure falls back to the rule draft
         page.say(f'模型不可用，改用规则草稿：{exc}')
         return heuristic_draft(profile), None
@@ -195,6 +205,7 @@ def settle_spec(page, profile, args, job):
     while True:
         spec, problems = build_spec(draft, profile)
         if spec is not None:
+            spec['seed'] = args.seed
             write_json(spec_path, spec)
             page.say(json.dumps(spec, ensure_ascii=False, indent=2))
             page.say(f'规格已写入：{spec_path}')
@@ -318,7 +329,8 @@ def run_core(page, task, private, run, args, extra, launcher):
     watcher = threading.Thread(target=watch_status, args=(page, run / 'core' / 'status.json', stop), daemon=True)
     watcher.start()
     try:
-        return launcher(task, private, run, config=args.core_config, seed=args.seed, extra_args=extra)
+        deadline_arg = {'deadline': args.course_deadline} if launcher is launch_core else {}
+        return launcher(task, private, run, config=args.core_config, seed=args.seed, extra_args=extra, **deadline_arg)
     finally:
         stop.set()
         watcher.join(timeout=1)
@@ -327,7 +339,9 @@ def run_core(page, task, private, run, args, extra, launcher):
 def show_results(page, run, outcome):
     head = headline(outcome)
     page.say(head['summary'] or '')
-    if head['test_accuracy'] is not None:
+    if head['test_score'] is not None and head['metric'] != 'accuracy':
+        page.say(f'测试集 {head["metric"]}：{head["test_score"]:.6f}')
+    elif head['test_accuracy'] is not None:
         page.say(f'测试集 accuracy：{head["test_accuracy"]:.4f}（{head["correct"]}/{head["rows"]}）')
     for issue in head['issues']:
         page.say(f'  提示：{issue}')
@@ -354,11 +368,14 @@ def build_parser():
 
 def main(argv=None, *, ask=input, say=print, launcher=launch_core):
     args = build_parser().parse_args(argv)
+    started = time.monotonic()
     page = Page(ask, say, args.yes)
     load_env()
     if args.core_config:
         args.core_config = str(Path(args.core_config).expanduser().resolve(strict=True))
 
+    initial_seconds = args.time_limit_secs or core_defaults(args.core_config)['time_limit_secs']
+    args.course_deadline = started + initial_seconds
     page.step(1, '选择数据文件夹')
     folder = clean_path(args.folder) if args.folder else None
     while folder is None or not folder.is_dir():
@@ -372,7 +389,7 @@ def main(argv=None, *, ask=input, say=print, launcher=launch_core):
     page.step(2, '扫描文件')
     profile = scan_folder(folder, trusted_pickle=args.trust_pickle)
     if any(f.get('needs_pickle') and 'shape' not in f for f in data_files(profile, 'npy')):
-        if args.trust_pickle or page.confirm('NPY 是对象数组，读取需要 allow_pickle。确认这是你信任的数据？', True):
+        if args.trust_pickle or not page.assume_yes and page.confirm('NPY 是对象数组，读取需要 allow_pickle。确认这是你信任的数据？', True):
             profile = scan_folder(folder, trusted_pickle=True)
     show_profile(page, profile)
 
@@ -398,7 +415,8 @@ def main(argv=None, *, ask=input, say=print, launcher=launch_core):
         page.say(f'准备失败：{exc}')
         return 3
     page.say(f'任务目录：{task}（{manifest["task"]["rows"]}）')
-    page.say(f'测试标签已封存：{private / "test_labels.csv"}')
+    if manifest['private_labels_sha256'] is not None:
+        page.say(f'测试标签已封存：{private / "test_labels.csv"}')
     check = preflight(task, private, run, config=args.core_config)
     for c in check['checks']:
         page.say(f'  {"通过" if c["ok"] else "未通过"}  {c["name"]}: {c["message"]}')
@@ -434,6 +452,7 @@ def main(argv=None, *, ask=input, say=print, launcher=launch_core):
             page.say(f'没有启动。之后可以运行：python -m superagent_adapter.cli course run '
                      f'--task-dir {task} --private-dir {private} --run-dir {run}')
             return 0
+    args.course_deadline = started + chosen['time_limit_secs']
     try:
         receipt = run_core(page, task, private, run, args, extra, launcher)
     except PreflightError as exc:
@@ -443,8 +462,8 @@ def main(argv=None, *, ask=input, say=print, launcher=launch_core):
 
     page.step(6, '收集结果')
     evidence = collect_result(task, private, run)
-    if evidence['collection']['valid_solution'] and not args.no_evaluate:
-        if page.confirm('用封存的测试标签计算 accuracy？', True):
+    if evidence['collection']['valid_solution'] and not args.no_evaluate and manifest['private_labels_sha256'] is not None:
+        if page.confirm(f'用封存的测试标签计算 {spec["metric"]}？', True):
             evidence = evaluate_final(task, private, run)
     outcome = write_outcome(run, evidence)
     show_results(page, run, outcome)

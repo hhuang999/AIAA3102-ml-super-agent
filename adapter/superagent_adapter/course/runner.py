@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from .common import digest, write_json
+from .common import digest, job_lock, write_json
 from .front.prepare import verify_inputs
 from .runtime import preflight, runtime_snapshot
 
@@ -21,7 +21,7 @@ class PreflightError(ValueError):
 
 
 def launch_core(task_dir, private_dir, run_dir, *, config=None, seed=42, command_prefix=None,
-                execution_kind='real_core', extra_args=()):
+                execution_kind='real_core', extra_args=(), deadline=None):
     task, private, run = Path(task_dir).resolve(), Path(private_dir).resolve(), Path(run_dir).resolve()
     if execution_kind not in ('real_core', 'fixture'):
         raise ValueError('Unknown execution kind')
@@ -42,12 +42,24 @@ def launch_core(task_dir, private_dir, run_dir, *, config=None, seed=42, command
         raise PreflightError(check)
     manifest = verify_inputs(task, private)
     command = list(command_prefix) if command_prefix is not None else [sys.executable, '-m', 'superagent.run']
-    command += ['--task-dir', str(task), '--output-dir', str(run / 'core'), '--higher-is-better', 'true', '--seed', str(seed)]
+    higher = manifest['task']['metric']['higher_is_better']
+    command += ['--task-dir', str(task), '--output-dir', str(run / 'core'), '--higher-is-better', str(higher).lower(), '--seed', str(seed)]
     config_hash = None
     if config:
         config = Path(config).resolve(strict=True)
         config_hash = digest(config)
         command += ['--config', str(config)]
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        # Budget for Core shutdown, collecting weights and a single final evaluation.
+        reserve = min(300, max(2, remaining * 0.1))
+        search_seconds = int(remaining - reserve)
+        if search_seconds < 1:
+            raise ValueError('Course deadline reached before Core launch')
+        work_deadline = deadline - reserve
+        overrides = dict(zip(extra_args[::2], extra_args[1::2]))
+        overrides['--time-limit-secs'] = str(search_seconds)
+        extra_args = [item for pair in overrides.items() for item in pair]
     command += [str(a) for a in extra_args]
     snapshot = runtime_snapshot(config=config, execution_kind=execution_kind,
                                 command_prefix=command_prefix, core_info=check['core_info'])
@@ -63,18 +75,27 @@ def launch_core(task_dir, private_dir, run_dir, *, config=None, seed=42, command
                'config_sha256': config_hash, 'runtime_sha256': digest(run / 'adapter/runtime.json'),
                'final_choice': manifest['policy']['final_choice'],
                'core_interface_version': manifest.get('core_interface_version', '0.1'),
-               'started_at': datetime.now(timezone.utc).isoformat(), 'higher_is_better': True,
+               'started_at': datetime.now(timezone.utc).isoformat(), 'higher_is_better': higher,
                'returncode': None, 'interrupted': False, 'formal_evaluation_eligible': False}
     receipt_path = run / 'adapter/launch.json'
-    write_json(receipt_path, receipt)
+    guard = job_lock(run / 'adapter/writer.guard')
+    guard_file = guard.__enter__()
+    receipt['writer_guard'] = True
     started, process = time.monotonic(), None
     try:
+        write_json(receipt_path, receipt)
         with (run / 'adapter/core.stdout.log').open('wb') as out, (run / 'adapter/core.stderr.log').open('wb') as err:
             options = {'start_new_session': True} if os.name != 'nt' else {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP}
-            process = subprocess.Popen(command, cwd=run, stdout=out, stderr=err, stdin=subprocess.DEVNULL, **options)
-            receipt['returncode'] = process.wait()
+            if os.name != 'nt':
+                options['pass_fds'] = (guard_file.fileno(),)
+            env = os.environ.copy()
+            env['SUPERAGENT_COURSE_LEDGER'] = str(private.parent / 'operations.sqlite')
+            process = subprocess.Popen(command, cwd=run, stdout=out, stderr=err, stdin=subprocess.DEVNULL, env=env, **options)
+            receipt['pid'] = process.pid
+            write_json(receipt_path, receipt)
+            receipt['returncode'] = process.wait(timeout=max(0, work_deadline - time.monotonic()) if deadline is not None else None)
         receipt['state'] = 'exited'
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, subprocess.TimeoutExpired):
         receipt['interrupted'] = True
         receipt['state'] = 'interrupted'
         if process is not None:
@@ -97,5 +118,8 @@ def launch_core(task_dir, private_dir, run_dir, *, config=None, seed=42, command
     finally:
         receipt['elapsed_secs'] = time.monotonic() - started
         receipt['finished_at'] = datetime.now(timezone.utc).isoformat()
-        write_json(receipt_path, receipt)
+        try:
+            write_json(receipt_path, receipt)
+        finally:
+            guard.__exit__(None, None, None)
     return receipt

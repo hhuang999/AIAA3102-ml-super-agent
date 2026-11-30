@@ -1,0 +1,86 @@
+"""Exercise the installed server command and independently replay the collected package."""
+import csv
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[3]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="course server entry is a Bash launcher")
+@pytest.mark.parametrize("modality", ["tabular", "text", "image"])
+def test_server_entry_offline(tmp_path, modality):
+    root = tmp_path / "anonymous"
+    root.mkdir()
+    if modality == "image":
+        from PIL import Image
+        for split, count in (("train", 15), ("test", 6)):
+            for i in range(count):
+                label = ("01", "1", "z")[i % 3]
+                location = root / split / label if split == "train" else root / split
+                location.mkdir(parents=True, exist_ok=True)
+                Image.new("RGB", (8, 8), (72*(i % 3), 4*i, 32)).save(location / f"x{i}.png")
+        (root / "README.md").write_text("Classify images. Designated metric: Macro-F1.")
+    else:
+        for split, count in (("train", 50), ("val", 20), ("test", 10)):
+            with (root / f"{split}.csv").open("w", newline="") as fp:
+                writer = csv.writer(fp)
+                writer.writerow(["feature", "target"])
+                for i in range(count):
+                    x = ("first option " if i % 2 else "second option ") * 6 if modality == "text" else i % 2
+                    writer.writerow([x, i % 2])
+    env = {**os.environ, "SUPERAGENT_PYTHON": sys.executable, "SUPERAGENT_API_KEY": "",
+           "OPENAI_API_KEY": "", "DEEPSEEK_API_KEY": "", "HF_HUB_OFFLINE": "1"}
+    cmd = ["bash", "adapter/scripts/course_ui.sh", "--folder", str(root),
+           "--core-config", str(REPO / "core/configs/course_final_19cny.yaml"), "--seed", "42", "--yes",
+           "--workspace", str(tmp_path / "jobs"), "--num-gpus", "0", "--num-cpus", "2",
+           "--parallel", "1", "--max-steps", "1", "--time-limit-secs", "150"]
+    result = subprocess.run(cmd, cwd=REPO, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                            text=True, timeout=170)
+    jobs = list((tmp_path / "jobs").glob("*/*"))
+    detail = (jobs[0] / "run/adapter/core.stderr.log") if jobs else None
+    assert result.returncode == 0, result.stdout + result.stderr + (detail.read_text()[-3000:] if detail and detail.exists() else "")
+    job, = jobs
+    delivery = job / "run/delivery"
+    package = tmp_path / "detached"
+    shutil.copytree(delivery, package)
+    evidence = json.loads((job / "run/adapter/evidence.json").read_text())
+    assert evidence["collection"]["valid_solution"]
+    assert (package / "operations.sqlite").is_file()
+    data = tmp_path / "public"
+    data.mkdir()
+    for name in ("val.csv", "test.csv"):
+        with (job / "task/data" / name).open() as src, (data / name).open("w", newline="") as dst:
+            rows = csv.DictReader(src)
+            columns = [c for c in rows.fieldnames if c != evidence["task"]["target"]]
+            writer = csv.DictWriter(dst, fieldnames=columns, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(rows)
+    for src in (job / "task/data").glob("*sample*.csv"):
+        shutil.copyfile(src, data / src.name)
+    if modality == "image":
+        for split in ("val", "test"):
+            shutil.copytree(job / "task/data/assets" / split, data / "assets" / split)
+    shutil.rmtree(job)
+    for member in (package / "final/members").iterdir():
+        subprocess.run([sys.executable, member / "solution.py", "--predict-only", "--model-dir",
+                        member / "artifacts", "--data-dir", data, "--output-dir", member],
+                       cwd=package, check=True, timeout=60)
+    subprocess.run([sys.executable, package / "final/combine.py"], cwd=package, check=True, timeout=30)
+    final_pred = package / "final/predictions.csv"
+    if (package / "restore_submission.py").exists():
+        sys.path.insert(0, str(package))
+        try:
+            import runpy
+            restore = runpy.run_path(str(package / "restore_submission.py"))["restore"]
+            dst = package / "restored.csv"
+            restore(final_pred, dst, json.loads((package / "submission_map.json").read_text()))
+            final_pred = dst
+        finally:
+            sys.path.pop(0)
+    assert final_pred.read_bytes() == (package / "predictions.csv").read_bytes()

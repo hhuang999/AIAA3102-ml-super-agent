@@ -53,6 +53,7 @@ class Offer:
     execution: float
     value: float
     fee: float = 0.0
+    permit: str | None = None
 
     def record(self):
         return dict(
@@ -65,6 +66,7 @@ class Offer:
             predicted_seconds=round(self.seconds, 2),
             execution_seconds=round(self.execution, 2),
             estimated_fee=round(self.fee, 6),
+            budget_permission=self.permit or "ordinary",
             priority=round(self.value, 6),
         )
 
@@ -257,6 +259,9 @@ class AdaptiveController(Controller):
         self.censored = []
         self.publish_seconds = []
         self.denials = 0
+        self.rejected_reserves = {}
+        self.observations = {}
+        self.changed_targets = set()
 
     def _first(self, key: str) -> bool:
         with self._lock:
@@ -289,6 +294,9 @@ class AdaptiveController(Controller):
     def should_finish(self, state) -> Decision:
         rule = self.cost_rule
         if not rule.active:
+            return Decision(False)
+        if rule.ordinary_limit:
+            # SQLite decides each send. A settled warning closes paid work only.
             return Decision(False)
         d = rule.evaluate(state, extra_known_cost=self._effective_known_cost(state))
         if d.reason in ("cost_warning", "cost_limit") and self._first(d.reason):
@@ -420,6 +428,75 @@ class AdaptiveController(Controller):
             },
         }
 
+    def ordinary_affordable(self, state):
+        ledger = getattr(self.ctx.gateway, "ledger", None)
+        if ledger is None or ledger.ordinary_limit is None:
+            return True
+        account = ledger.summary()
+        return account["known_cost"] + account["risk_reserve"] + self.policy["initial_operation_cost"] <= ledger.ordinary_limit
+
+    def _tail_evidence(self, node, kind, account):
+        ctx = self.ctx
+        if (node.id, kind) in self.changed_targets:
+            return None
+
+        def verified(n):
+            return n.ok and (n.artifact_verification or {}).get("passed") and n.has_artifacts
+
+        champion = next((n for n in ctx.tree.sorted_ok() if verified(n)), None)
+        if kind == "repair" and champion is None and account.get("rescue_operation") is None:
+            if node.code and node.error_type and (node.error_message or node.failure_reasons):
+                return "rescue"
+        if kind != "refine" or not verified(node) or champion is None:
+            return None
+        # Only an already proposed, concrete change can buy directed follow-up.
+        if not (node.structured_plan or {}).get("next_change"):
+            return None
+        spec = getattr(ctx, "task_spec", None)
+        if spec is None:
+            return None
+        key = (node.id, champion.id)
+        if key in self.observations:
+            return self.observations[key]
+        from ..final import validation_halves, _load_prob_sidecar
+        import numpy as np
+        ids = spec.truth.index
+        blocks = validation_halves(spec)
+        if len(blocks) != 2 or any(not len(block) for block in blocks):
+            return None
+        positions = [ids.get_indexer(block) for block in blocks]
+        if any((part < 0).any() for part in positions):
+            return None
+        def output(n):
+            return ctx.executor.run_dir(n.id) / "out"
+        def pred(n):
+            return spec.predictions(output(n) / "val_predictions.csv", ids, ordered=False)
+        def better(new, old):
+            return all(ctx.direction.gain(spec.score_values(spec.truth.to_numpy()[ix], new[ix]),
+                                          spec.score_values(spec.truth.to_numpy()[ix], old[ix]))
+                       > ctx.cfg["search"]["min_gain"] for ix in positions)
+        permit = None
+        try:
+            child = pred(node)
+            if node.parent and node.parent.ok and better(child, pred(node.parent)):
+                permit = "improve"
+            elif node is not champion:
+                best = pred(champion)
+                if spec.probability:
+                    mixed = (child + best) / 2
+                else:
+                    pairs = [_load_prob_sidecar(output(n), spec.columns[0], list(ids),
+                                               spec.test_ids, spec.classes) for n in (champion, node)]
+                    if any(pair is None for pair in pairs):
+                        return None
+                    mixed = np.asarray(spec.classes)[(pairs[0][0] + pairs[1][0]).to_numpy().argmax(1)]
+                if better(mixed, best):
+                    permit = "complement"
+        except (OSError, ValueError, KeyError):
+            return None
+        self.observations[key] = permit
+        return permit
+
     def choose(self, state, *, reserve=True):
         """Caller owns the tree lock until the selected child slot is reserved."""
         ctx = self.ctx
@@ -450,8 +527,10 @@ class AdaptiveController(Controller):
             if account
             else None
         )
+        course = ledger is not None and getattr(ledger, "ordinary_limit", None) is not None
+        occupied = account["known_cost"] + account["risk_reserve"] if account else 0
         money_blocked = bool(
-            account and account["known_cost"] + account["risk_reserve"] >= ledger.limit
+            account and occupied >= (ledger.paid_limit if course else ledger.limit)
         )
 
         def add(n, kind, reason, score):
@@ -480,6 +559,13 @@ class AdaptiveController(Controller):
                     else self.policy["initial_operation_cost"]
                 )
             )
+            permit = None
+            budget_ok = True
+            if course and kind != "promote":
+                fee = max(fee, self.rejected_reserves.get((n.id, kind), 0))
+                if occupied + fee > ledger.ordinary_limit:
+                    permit = self._tail_evidence(n, kind, account)
+                    budget_ok = bool(permit) and occupied + fee <= ledger.paid_limit
             pressure = 1 + fee / max(balance, 1e-9) if balance is not None else 1
             item = Offer(
                 n,
@@ -488,11 +574,11 @@ class AdaptiveController(Controller):
                 need,
                 run,
                 score * prob / (max(need, 1) * pressure),
-                fee,
+                fee, permit,
             )
             (
                 offers
-                if need <= remaining
+                if budget_ok and need <= remaining
                 and (balance is None or fee <= balance or kind == "promote")
                 else infeasible
             ).append(item)
@@ -532,6 +618,7 @@ class AdaptiveController(Controller):
                 cp
                 and cp["can_continue"]
                 and progress_available(cp)
+                and (not course or (cp.get("total_epochs") or 0) > cp["epoch"])
                 and n.rung < cfg["control"]["adaptive"]["max_rung"]
                 and not any(c.kind == "promote" for c in children)
             ):
@@ -588,6 +675,14 @@ class AdaptiveController(Controller):
                 available=remaining,
                 rejected=[i.record() for i in infeasible],
             )
+        if course:
+            # Retrospect and borrow at one plateau pursue the same improvement.
+            # Keep cheaper/faster peers unless a new evidence-backed permit differs.
+            offers = [o for o in offers if not any(
+                o.action in ("retrospect","borrow") and other.action in ("retrospect","borrow")
+                and other.parent is o.parent and other.permit == o.permit
+                and other.fee < o.fee and other.seconds <= o.seconds
+                for other in offers)]
         self.turn += 1
         exploration = [
             i

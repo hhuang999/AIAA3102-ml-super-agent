@@ -3,6 +3,8 @@
 from contextlib import closing, contextmanager
 import hashlib
 import json
+import logging
+import math
 import sqlite3
 import time
 from pathlib import Path
@@ -28,6 +30,15 @@ class DeferredCall(LLMUnavailableError):
         self.resume_at = resume_at
 
 
+class BudgetDeferred(DeferredCall):
+    """The current quote would exceed this action's allowance."""
+
+    def __init__(self, reserve, limit):
+        super().__init__("cost limit including in-flight and unknown usage")
+        self.reserve = reserve
+        self.limit = limit
+
+
 class PermanentCall(LLMUnavailableError):
     """The provider rejected this request; regenerating the same operation is futile."""
 
@@ -42,6 +53,8 @@ class Ledger:
         self.rate_limit_retries = int(rate_limit_retries)
         self.run_id = run_id
         self.limit = None
+        self.ordinary_limit = None
+        self.paid_limit = None
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if run_id:
             with closing(sqlite3.connect(self.path, timeout=10)) as conn:
@@ -49,6 +62,7 @@ class Ledger:
         with self.db() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS ops(id TEXT PRIMARY KEY, signature TEXT, status TEXT, available REAL);
+                CREATE TABLE IF NOT EXISTS tail_rescue(slot INTEGER PRIMARY KEY CHECK(slot=1), op TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS stages(op TEXT, name TEXT, sig TEXT, data TEXT, PRIMARY KEY(op,name,sig));
                 CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY, op TEXT, role TEXT, call_id TEXT, fingerprint TEXT,
                   status TEXT, reserve REAL, cost REAL, usage TEXT, started REAL, finished REAL);
@@ -209,7 +223,16 @@ class Ledger:
                 (op, name, sig, json.dumps(value)),
             )
 
-    def begin(self, op, role, call_id, sig, reserve):
+    def configure_budget(self, cap):
+        if cap["mode"] != "enforce" or cap["limit"] <= 0:
+            return
+        rate = cap["rate_to_cap_currency"]
+        self.limit = cap["limit"] / rate
+        if cap.get("ordinary_limit", 0) > 0:
+            self.ordinary_limit = cap["ordinary_limit"] / rate
+            self.paid_limit = self.limit * (cap["warn_fraction"] if cap["stop_on_warning"] else 1)
+
+    def begin(self, op, role, call_id, sig, reserve, *, permit=None, metadata=None):
         attempt = new_id()
         with self.db() as db:
             # Each first role invocation buys one send; all additional sends share one wallet.
@@ -229,11 +252,24 @@ class Ledger:
             committed = db.execute(
                 "SELECT COALESCE(sum(COALESCE(cost,reserve)),0) FROM attempts"
             ).fetchone()[0]
-            if self.limit is not None and committed + reserve > self.limit:
-                raise DeferredCall("cost limit including in-flight and unknown usage")
+            limit = self.limit
+            if limit is not None and (reserve is None or not math.isfinite(reserve) or reserve < 0):
+                raise ValueError("a budgeted request requires a finite upper bound")
+            if self.ordinary_limit is not None:
+                limit = self.paid_limit if permit in ("improve", "complement", "rescue") else self.ordinary_limit
+            if limit is not None and committed + reserve > min(self.limit, limit):
+                if self.ordinary_limit is None:
+                    raise DeferredCall("cost limit including in-flight and unknown usage")
+                raise BudgetDeferred(reserve, limit)
+            if self.ordinary_limit is not None and permit == "rescue" and committed + reserve > self.ordinary_limit:
+                if not op:
+                    raise ValueError("tail rescue requires an operation id")
+                db.execute("INSERT OR IGNORE INTO tail_rescue VALUES(1,?)", (op,))
+                if db.execute("SELECT op FROM tail_rescue WHERE slot=1").fetchone()[0] != op:
+                    raise PermanentCall("tail rescue has already been spent")
             db.execute(
-                "INSERT INTO attempts VALUES(?,?,?,?,?,'in_flight',?,NULL,NULL,?,NULL)",
-                (attempt, op, role, call_id, sig, reserve, time.time()),
+                "INSERT INTO attempts VALUES(?,?,?,?,?,'in_flight',?,NULL,?,?,NULL)",
+                (attempt, op, role, call_id, sig, reserve, json.dumps(metadata or {}), time.time()),
             )
         return attempt
 
@@ -241,10 +277,31 @@ class Ledger:
         if status in NO_BILLING_STATUSES:
             cost = 0.0
         with self.db() as db:
-            db.execute(
-                "UPDATE attempts SET status=?,cost=?,usage=?,finished=? WHERE id=? AND (cost IS NULL OR ? IS NOT NULL)",
-                (status, cost, json.dumps(usage), time.time(), attempt, cost),
-            )
+            row = db.execute("SELECT cost,usage FROM attempts WHERE id=?", (attempt,)).fetchone()
+            if row is None:
+                raise ValueError("unknown attempt")
+            if row[0] is not None:
+                if cost is not None and cost != row[0]:
+                    logging.getLogger("superagent").error(
+                        "Conflicting receipt for %s: retained %s, received %s", attempt, row[0], cost)
+                return False
+            details = json.loads(row[1] or "{}") or {}
+            details.update(usage or {})
+            db.execute("UPDATE attempts SET status=?,cost=?,usage=?,finished=? WHERE id=?",
+                       (status, cost, json.dumps(details), time.time(), attempt))
+            return True
+
+    def usage_rows(self):
+        """One authoritative report row per physical send, including unresolved reservations."""
+        with self.db() as db:
+            rows = db.execute(
+                "SELECT id,role,status,usage,cost,reserve FROM attempts ORDER BY started,id").fetchall()
+        return [dict(json.loads(usage or "{}") or {}, attempt_id=aid, agent=role, status=status,
+                     settled_cost=cost, risk_reserve=reserve if cost is None else 0)
+                for aid, role, status, usage, cost, reserve in rows]
+
+    def usage_summary(self):
+        return self.summary()
 
     def sends(self, call_id):
         with self.db() as db:
@@ -271,11 +328,13 @@ class Ledger:
             known, unknown, reserved = db.execute(
                 "SELECT COALESCE(sum(cost),0),count(CASE WHEN cost IS NULL THEN 1 END),COALESCE(sum(CASE WHEN cost IS NULL THEN reserve ELSE 0 END),0) FROM attempts"
             ).fetchone()
+            rescue = db.execute("SELECT op FROM tail_rescue WHERE slot=1").fetchone()
             pending = db.execute(
                 "SELECT id,status,available FROM ops WHERE status IN ('active','suspended','generated')"
             ).fetchall()
         return dict(
             known_cost=known,
+            rescue_operation=rescue[0] if rescue else None,
             unknown_or_inflight=unknown,
             risk_reserve=reserved,
             unfinished_operations=pending,

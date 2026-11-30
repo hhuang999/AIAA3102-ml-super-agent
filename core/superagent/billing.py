@@ -217,6 +217,8 @@ def _call_from_row(row: Mapping[str, Any]) -> dict[str, Any]:
         output = row.get("completion_tokens")
     part = str(row.get("part") or row.get("agent") or row.get("kind") or "unknown")
     return {
+        **{k: row[k] for k in ("settled_cost", "risk_reserve", "input_rate", "cache_rate", "output_rate",
+                                  "attempt_id", "status") if k in row},
         "ts": row.get("ts") or "",
         "part": part,
         "kind": str(row.get("kind") or part),
@@ -253,7 +255,14 @@ def snapshot_from_calls(calls: list[Mapping[str, Any]], *, task: str, project: s
         bucket["input_tokens"] += item["input_tokens"]
         bucket["output_tokens"] += item["output_tokens"]
         bucket["cache_tokens"] += item["cache_tokens"]
-        settled = cost_rmb(item["input_tokens"], item["output_tokens"], item["cache_tokens"], model)
+        if "settled_cost" in item:
+            settled = None
+            if item["settled_cost"] is not None:
+                rates = {k: Decimal(str(item.get(k + "_rate", 0))) for k in ("input", "output", "cache")}
+                settled = _cost_with_rates(item["input_tokens"], item["output_tokens"], item["cache_tokens"], rates)
+                settled["total"] = str(item["settled_cost"])
+        else:
+            settled = cost_rmb(item["input_tokens"], item["output_tokens"], item["cache_tokens"], model)
         if settled is None:
             unpriced = True
         else:
@@ -410,7 +419,8 @@ def _atomic_write(path: Path, text: str) -> None:
 class UsageLedger:
     """Append-only bill for one task. Reloads an existing file so a restarted run keeps its history."""
 
-    def __init__(self, log_dir: str | Path, task: str | None = None) -> None:
+    def __init__(self, log_dir: str | Path, task: str | None = None, source=None) -> None:
+        self.source = source
         logs = Path(log_dir)
         self.json_path = logs / "api_usage.json"
         parent = logs.parent if logs.name == "logs" else logs
@@ -428,14 +438,30 @@ class UsageLedger:
 
     def record_from_row(self, row: Mapping[str, Any]) -> None:
         with self._lock:
-            self.calls.append(_call_from_row(row))
+            if self.source is None:
+                self.calls.append(_call_from_row(row))
             self.write()
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
-            return snapshot_from_calls(self.calls, task=self.task, project=PROJECT)
+            return self._snapshot()
+
+    def _snapshot(self):
+        calls = self.source.usage_rows() if self.source is not None else self.calls
+        data = snapshot_from_calls(calls, task=self.task, project=PROJECT)
+        if self.source is not None:
+            data.update(price_tier="course_standard", price_rmb_per_million={
+                row["model"]: {k: row.get(k + "_rate") for k in ("input","output","cache")}
+                for row in calls if row.get("model")
+            }, risk_reserve=sum(row["risk_reserve"] for row in calls),
+                        note="All Front and Core attempts. Costs use course standard rates; unknown usage stays reserved.")
+        return data
+
+    def refresh(self):
+        with self._lock:
+            self.write()
 
     def write(self) -> None:
-        data = snapshot_from_calls(self.calls, task=self.task, project=PROJECT)
+        data = self._snapshot()
         _atomic_write(self.json_path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
         _atomic_write(self.html_path, render_task_html(data))

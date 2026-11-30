@@ -105,6 +105,7 @@ class CostCapRule(Rule):
         self.limit = float(block["limit"])
         self.currency = str(block["currency"])
         self.rate = float(block["rate_to_cap_currency"])
+        self.ordinary_limit = float(block.get("ordinary_limit", 0))
         self.warn_fraction = float(block["warn_fraction"])
         self.stop_on_warning = bool(block.get("stop_on_warning", False))
 

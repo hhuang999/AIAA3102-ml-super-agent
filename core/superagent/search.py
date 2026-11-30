@@ -74,6 +74,7 @@ class SearchController:
         self.seq = 0
         self.workers: list[threading.Thread] = []
         self.time_stop = False
+        self.dispatch_closed = False
         self.starting = True
         self._pending_records: dict[str, StepRecord] = {}
         from .control.adaptive import AdaptiveController
@@ -135,12 +136,18 @@ class SearchController:
             ctx.tree.search_start = time.monotonic()
         # Reserve the draft slots under the root first (cheap, no LLM call).
         recs: list[StepRecord] = []
-        for _ in range(n_drafts):
+        if ctx.flags.get("course"):
+            n_drafts = min(n_drafts, 1 if ctx.flags["local_only"] else 3)
+        for index in range(n_drafts):
             if ctx.stop_event.is_set() or not self._may_start():
                 break
             rec = StepRecord(selected=root, mode="initial")
-            if getattr(ctx.control,"name",None)=="adaptive":
+            if ctx.flags.get("course") and index == 0:
+                rec.details["trusted_recipe"] = True
+            elif getattr(ctx.control,"name",None)=="adaptive":
                 state=build_state(ctx)
+                if ctx.flags.get("course") and not ctx.control.ordinary_affordable(state):
+                    break
                 need,rec.execution_estimate=ctx.control.estimate("draft",state)
                 if need>state.usable_secs:
                     break
@@ -149,12 +156,6 @@ class SearchController:
             if d.action != "draft":
                 break
             recs.append(rec)
-
-        if len(recs) > 1:
-            from .catalog import assign_draft_hypotheses
-            hyps = assign_draft_hypotheses(ctx.catalog_entries, ctx.modalities, len(recs))
-            for rec_item, hyp in zip(recs, hyps):
-                rec_item.details["assigned_hypothesis"] = hyp
 
         stagger = float(ctx.cfg["execution"]["draft_launch_stagger_seconds"])
         launched = 0
@@ -173,6 +174,22 @@ class SearchController:
             last_launch = time.monotonic()
             launched += 1
 
+        if recs and recs[0].details.get("trusted_recipe"):
+            rec = recs.pop(0)
+            node = self._write_initial_draft(rec)
+            if node is not None:
+                launch(node, rec)
+            if (not ctx.flags.get("local_only") and ctx.cfg["run"]["max_steps"] > 1
+                    and ctx.time_left() > ctx.reserve):
+                from .catalog import course_entries, render
+                ctx.catalog_entries = course_entries(ctx)
+                ctx.catalog_text = render(ctx.catalog_entries, ctx.mode)
+        if recs:
+            from .catalog import assign_draft_hypotheses
+            hyps = assign_draft_hypotheses(ctx.catalog_entries, ctx.modalities, len(recs))
+            for rec_item, hyp in zip(recs, hyps):
+                rec_item.details["assigned_hypothesis"] = hyp
+
         if bool(s["concurrent_initial_drafts"]) and len(recs) > 1:
             with ThreadPoolExecutor(max_workers=len(recs), thread_name_prefix="draft") as pool:
                 futures = [pool.submit(self._write_initial_draft, rec) for rec in recs]
@@ -190,7 +207,8 @@ class SearchController:
                         root.pending_children = max(0, root.pending_children - (len(recs) - k - 1))
                     break
 
-        extra = int(ctx.cfg["resources"]["parallel"]) - launched
+        with self._lock:
+            extra = int(ctx.cfg["resources"]["parallel"]) - (self.active if ctx.flags.get("course") else launched)
         for _ in range(max(0, extra)):
             if not self._can_continue_locked_free():
                 break
@@ -219,7 +237,10 @@ class SearchController:
         if assigned_hyp:
             ctx._local.selected_hypothesis = assigned_hyp
         try:
-            gen = self.ops.generate("draft",root)
+            if rec.details.get("trusted_recipe"):
+                gen = self.ops.course_baseline(root)
+            else:
+                gen = self.ops.generate("draft",root)
         except Exception as exc:  # noqa: BLE001
             with ctx.tree.lock:
                 root.pending_children = max(0, root.pending_children - 1)
@@ -302,7 +323,7 @@ class SearchController:
     # ------------------------------------------------------------------ task flow
     def _can_continue_locked_free(self) -> bool:
         ctx = self.ctx
-        if ctx.stop_event.is_set():
+        if ctx.stop_event.is_set() or self.dispatch_closed or ctx.flags.get("local_only"):
             return False
         if not self._may_start():
             self.time_stop = True
@@ -313,7 +334,8 @@ class SearchController:
     def _after_task(self, follow: Node | None) -> None:
         with self._lock:
             self._add_active(-1)
-            if self._can_continue_locked_free() and not self.ctx.flags.get("finalizing"):
+            if (not (self.starting and self.ctx.flags.get("course"))
+                    and self._can_continue_locked_free() and not self.ctx.flags.get("finalizing")):
                 self._add_active(1)
                 self.queue.put(Task("search", follow, "chain" if follow is not None else None))
                 return
@@ -393,8 +415,14 @@ class SearchController:
             rec.reason=why["reason"]
             self._write_decision(rec)
             if rec.reason in ("no_deliverable_action", "cost_warning", "cost_limit"):
-                ctx.stop_reason = ctx.stop_reason or rec.reason
-                ctx.stop_event.set()
+                if not ctrl.cost_rule.ordinary_limit:
+                    ctx.stop_reason = ctx.stop_reason or rec.reason
+                    ctx.stop_event.set()
+                elif not self.starting:
+                    ctx.stop_reason = ctx.stop_reason or rec.reason
+                    self.dispatch_closed = True
+                else:
+                    ctx.stop_event.wait(.2)
             else:
                 ctx.stop_event.wait(.5)
             return None
@@ -407,10 +435,20 @@ class SearchController:
             else min(state.usable_secs, float(ctx.cfg["execution"]["script_timeout_seconds"]), max(2.0, choice.execution * 1.4))
         )
         rec.execution_estimate = choice.execution
+        if hasattr(ctx.gateway, "set_offer"):
+            def still_needs_rescue():
+                with ctx.tree.lock:
+                    return not any(v.has_artifacts and (v.artifact_verification or {}).get("passed")
+                                   for v in ctx.tree.sorted_ok())
+            ctx.gateway.set_offer(choice.permit, still_needs_rescue if choice.permit == "rescue" else None)
+        ctx._local.tail_target = (n.structured_plan or {}).get("next_change") if choice.permit in ("improve", "complement") else None
         ctx._local.generation_execution_reserve = choice.execution if choice.action != "promote" else 0.0
         try:
             return self._step(rec,n,dispatched=Dispatch(choice.action,choice.reason))
         finally:
+            if hasattr(ctx.gateway, "restrict_offer"):
+                ctx.gateway.restrict_offer()
+            ctx._local.tail_target = None
             ctx._local.generation_execution_reserve = 0.0
             with ctx.tree.lock:
                 ctrl.leases.discard((n.id,choice.action))
@@ -590,6 +628,23 @@ class SearchController:
                 else:
                     self._discard(parent, None, reserved, d, rec)
                 return None
+            from .llm.ledger import BudgetDeferred
+            if isinstance(exc, BudgetDeferred):
+                with ctx.tree.lock:
+                    if getattr(ctx.control, "name", None) == "adaptive":
+                        ctx.control.rejected_reserves[parent.id, rec.action] = exc.reserve
+                        admitted = rec.details.get("admission", {}).get("selected", {})
+                        if (admitted.get("budget_permission", "ordinary") != "ordinary"
+                                and exc.limit == ctx.gateway.ledger.ordinary_limit):
+                            # The plan changed targets or escalated to a rewrite.
+                            # It can compete again when ordinary funds are available.
+                            ctx.control.changed_targets.add((parent.id, rec.action))
+                rec.details["budget_deferred"] = {"request_reserve": exc.reserve, "limit": exc.limit}
+                if node is not None:
+                    self._suspend_review(parent, node, rec, exc)
+                else:
+                    self._discard(parent, None, reserved, d, rec)
+                return None
             if ctx.control is not None and ctx.control.name=="adaptive" and node is None:
                 with ctx.tree.lock:
                     ctx.control.censored.append((rec.action,time.monotonic()-rec.started))
@@ -626,7 +681,9 @@ class SearchController:
 
     def _suspend_review(self,parent,node,rec,exc):
         ledger=getattr(self.ctx.gateway,"ledger",None)
-        terminal = isinstance(exc,PermanentCall) or any(s in str(exc) for s in ("budget exhausted","cost limit"))
+        from .llm.ledger import BudgetDeferred
+        terminal = (isinstance(exc,PermanentCall) or "budget exhausted" in str(exc)
+                    or ("cost limit" in str(exc) and not isinstance(exc, BudgetDeferred)))
         if terminal and getattr(self.ctx.control,"name",None)=="adaptive":
             with self.ctx.tree.lock:
                 self.ctx.control.exhausted.add((parent.id,rec.action))
@@ -642,6 +699,17 @@ class SearchController:
     def _prerun(self, node: Node, rec: StepRecord) -> None:
         ctx = self.ctx
         try:
+            if node.id in ctx.flags.get("recipe_nodes", {}):
+                from .codegen import solution_error
+                from .llm.ledger import fingerprint
+
+                if fingerprint(node.code) != ctx.flags["recipe_nodes"][node.id] or solution_error(node.code):
+                    raise ValueError("trusted recipe failed its integrity or entry-point check")
+                rec.details["review"] = "verified repository recipe"
+                apply_policy(ctx, node)
+                return
+            if ctx.flags.get("local_only"):
+                raise ValueError("generated code requires verified course isolation and a configured API")
             outcome = review(ctx, node)
             rec.details["review_changed_code"] = outcome.changed
             if ctx.cfg["review"]["enabled"] and outcome.verdict != "pass" and not outcome.changed:
@@ -712,6 +780,8 @@ class SearchController:
             raise Discarded()
         ex = ctx.cfg["execution"]
         smoke = float(ex["smoke_timeout_seconds"]) if ex["smoke_run"] else None
+        if node.id in ctx.flags.get("recipe_nodes", {}):
+            smoke = None  # The bounded repository recipe runs once, followed by independent replay.
         from .llm.ledger import fingerprint
         from .training import progress_available, verify_continuation
         sig=fingerprint([ctx.flags.get("trial_environment"),node.code])

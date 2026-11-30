@@ -14,6 +14,18 @@ The repository has two independent projects:
 
 The adapter uses the agent only through its command line.
 
+## Course server
+
+Use the existing server environment and repository `.env`. Run the original launcher from the repository root:
+
+```bash
+bash adapter/scripts/course_ui.sh --folder "$TASK_DIR" --core-config "$PWD/core/configs/course_final_19cny.yaml" --seed 42 --yes
+```
+
+For trusted object NPY input, the existing `--trust-pickle` option is supported. The course builds the first model locally. Paid candidate code requires a working isolation probe; inspect the run logs for a trusted-recipe-only run. The shared job ledger covers the optional Front call and every Core request. The course profile permits ordinary search to ¥16 and evidence-backed changes to ¥19, with a ¥20 total cap. Set `control.cost_cap.ordinary_limit` to 19 for the planned control experiment.
+
+Collect the submitted predictions, member code and weights from `run/delivery/`. Each final member supports `--predict-only --model-dir ... --data-dir ... --output-dir ...`. In that mode supply the task's public validation and test features, sample template and referenced assets. Run `final/combine.py` on regenerated member predictions. If the task uses external IDs, the package includes the mapping and `restore_submission.py` for recreating the submitted CSV. The clean-entry regression is `pytest -q adapter/tests/course/test_server_entry.py` on Linux.
+
 ## Data flow
 
 ```

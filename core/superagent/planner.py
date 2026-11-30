@@ -56,6 +56,10 @@ def normalize_and_check(obj: dict[str, Any], is_last: bool) -> tuple[dict[str, A
     if unknown:
         log.warning("planner returned unknown component names: %s", unknown)
     plan = {"rationale": rationale, "components": comps, "changes": changes}
+    followup = obj.get("next_change")
+    if (isinstance(followup, dict) and len(followup) == 1 and set(followup) <= set(COMPONENT_NAMES)
+            and all(isinstance(x, str) and x.strip() for x in followup.values())):
+        plan["next_change"] = followup
     if unknown:
         return plan, [f"unknown components: {unknown}; use only {COMPONENT_NAMES}"]
     if comps and changes:
@@ -92,7 +96,11 @@ def render_plan(plan: dict[str, Any]) -> str:
 
 def structured_plan(gw: LLMGateway, system: str, user: str, node_id: str) -> dict[str, Any]:
     """One planner.structured call. Raises StructuredOutputError when every attempt fails."""
-    return gw.structured("planner.structured", system, user, PLAN_SCHEMA, node_id=node_id, extra_check=normalize_and_check)
+    schema = PLAN_SCHEMA
+    if getattr(getattr(gw, "ledger", None), "ordinary_limit", None) is not None:
+        schema = {**schema, "next_change": Field("any", "Optional: if the current trial improves, name ONE later "
+            "code change as {component: concrete edit with target}; omit if none.", required=False, nullable=True)}
+    return gw.structured("planner.structured", system, user, schema, node_id=node_id, extra_check=normalize_and_check)
 
 
 EXPERIMENT_PLAN = {
