@@ -123,6 +123,7 @@ class Operators:
             return self._generate(action,parent)
         sig = operation_signature(action, parent, self.ctx)
         op=ledger.claim(sig)
+        self.ctx._local.last_claimed_operation = op
         self.ctx._local.operation_id=op
         try:
             ready=ledger.get(op,"candidate",sig)

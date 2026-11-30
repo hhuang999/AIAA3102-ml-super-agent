@@ -54,6 +54,7 @@ class Offer:
     value: float
     fee: float = 0.0
     permit: str | None = None
+    plateau_best_id: str | None = None
 
     def record(self):
         return dict(
@@ -252,6 +253,7 @@ class AdaptiveController(Controller):
         self._cost_events = {}
         self._cost_curve = []
         self.leases = set()
+        self.used_plateau_priority = {}  # branch -> best node at the unsuccessful attempt
         self.scripts = set()
         self.active_shapes = {}
         self.exhausted = set()
@@ -466,6 +468,16 @@ class AdaptiveController(Controller):
         key = (node.id, champion.id)
         if key in self.observations:
             return self.observations[key]
+        permit = self._prediction_evidence(node, champion, check_parent=True)
+        if permit is None:
+            return None  # Missing evidence can still arrive.
+        self.observations[key] = None if permit == "no_gain" else permit
+        return self.observations[key]
+
+    def _prediction_evidence(self, node, champion, *, check_parent):
+        """Require independently positive validation gains in both course blocks."""
+        ctx = self.ctx
+        spec = ctx.task_spec
         from ..final import validation_halves, _load_prob_sidecar
         import numpy as np
         ids = spec.truth.index
@@ -483,10 +495,10 @@ class AdaptiveController(Controller):
             return all(ctx.direction.gain(spec.score_values(spec.truth.to_numpy()[ix], new[ix]),
                                           spec.score_values(spec.truth.to_numpy()[ix], old[ix]))
                        > ctx.cfg["search"]["min_gain"] for ix in positions)
-        permit = None
+        permit = "no_gain"
         try:
             child = pred(node)
-            if node.parent and node.parent.ok and better(child, pred(node.parent)):
+            if check_parent and node.parent and node.parent.ok and better(child, pred(node.parent)):
                 permit = "improve"
             elif node is not champion:
                 best = pred(champion)
@@ -504,8 +516,33 @@ class AdaptiveController(Controller):
                     permit = "complement"
         except (OSError, ValueError, KeyError):
             return None
-        self.observations[key] = permit
         return permit
+
+    def finish_offer(self, choice, node, operation_id):
+        """Called under the tree lock after publication or discard, including failed sends."""
+        self.leases.discard((choice.parent.id, choice.action))
+        branch = choice.parent.branch_id
+        if choice.plateau_best_id is None and branch not in self.used_plateau_priority:
+            return
+        tree = self.ctx.tree
+        best = tree.branch_best(branch)
+        if best is None:
+            return
+        if self.used_plateau_priority.get(branch) != best.id:
+            self.used_plateau_priority.pop(branch, None)
+        if choice.plateau_best_id is not None and choice.plateau_best_id != best.id:
+            return
+        if node and node.in_tree and node.ok and (node.artifact_verification or {}).get("passed"):
+            champion = next((n for n in tree.sorted_ok() if n.has_artifacts
+                             and (n.artifact_verification or {}).get("passed")), None)
+            if (champion is not None and champion is not node and self.ctx.task_spec is not None
+                    and self._prediction_evidence(node, champion, check_parent=False) == "complement"):
+                self.used_plateau_priority.pop(branch, None)
+                return
+        if choice.plateau_best_id and operation_id:
+            ledger = self.ctx.gateway.ledger
+            if ledger.charges([operation_id]).get(operation_id, 0) > 0:
+                self.used_plateau_priority[branch] = best.id
 
     def choose(self, state, *, reserve=True):
         """Caller owns the tree lock until the selected child slot is reserved."""
@@ -543,7 +580,14 @@ class AdaptiveController(Controller):
             account and occupied >= (ledger.paid_limit if course else ledger.limit)
         )
 
-        def add(n, kind, reason, score):
+        guard = course and self.policy["limit_plateau_priority"]
+        probes = ("borrow", "retrospect")
+        busy = {tree.by_id[parent].branch_id for parent, kind in self.leases
+                if kind in probes} if guard else set()
+
+        def add(n, kind, reason, score, *, tail_only=False):
+            if kind in probes and n.branch_id in busy:
+                return
             if (n.id, kind) in self.leases or (n.id, kind) in self.exhausted:
                 return
             if kind != "promote" and (
@@ -576,6 +620,8 @@ class AdaptiveController(Controller):
                 if occupied + fee > ledger.ordinary_limit:
                     permit = self._tail_evidence(n, kind, account)
                     budget_ok = bool(permit) and occupied + fee <= ledger.paid_limit
+            if tail_only and permit is None:
+                return
             pressure = 1 + fee / max(balance, 1e-9) if balance is not None else 1
             item = Offer(
                 n,
@@ -652,6 +698,9 @@ class AdaptiveController(Controller):
                 True,
             )
             if plateau and cfg["operators"]["retrospect"]["enabled"]:
+                if course:
+                    add(n, "refine", "follow a validated change on a plateau branch",
+                        merit * novelty, tail_only=True)
                 add(
                     n,
                     "retrospect",
@@ -694,10 +743,13 @@ class AdaptiveController(Controller):
                 and other.fee < o.fee and other.seconds <= o.seconds
                 for other in offers)]
         self.turn += 1
+        used = {branch for branch, best_id in self.used_plateau_priority.items()
+                if tree.branch_best(branch).id == best_id} if guard else set()
         exploration = [
             i
             for i in offers
             if i.action in ("draft", "retrospect", "borrow", "synthesis")
+            and not (i.action in probes and i.parent.branch_id in used)
         ]
         pool = (
             exploration
@@ -706,6 +758,8 @@ class AdaptiveController(Controller):
         )
         choice = max(pool, key=lambda o: o.value)
         if reserve:
+            if guard and choice.action in probes:
+                choice.plateau_best_id = tree.branch_best(choice.parent.branch_id).id
             self.leases.add((choice.parent.id, choice.action))
             if choice.action == "synthesis":
                 tree.synthesis_count += 1
@@ -714,6 +768,9 @@ class AdaptiveController(Controller):
         log = dict(
             available_seconds=remaining,
             selected=choice.record(),
+            priority_exploration=pool is exploration,
+            plateau_priority_used=sorted(used),
+            plateau_probes_in_flight=sorted(busy),
             alternatives=[
                 o.record()
                 for o in sorted(offers, key=lambda o: -o.value)

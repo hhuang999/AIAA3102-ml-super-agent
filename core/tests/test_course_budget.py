@@ -162,9 +162,122 @@ def test_late_complement_compares_frozen_blend_to_champions_actual_labels(tmp_pa
         model.artifact_verification["probabilities_verified"] = True
     selected, _ = ctrl.choose(build_state(ctx), reserve=False)
     assert selected.parent is n and selected.permit == "complement"
+    # Three completed later experiments put this branch on a plateau. Its proven
+    # complementary target must still be offered as a directed tail refinement.
+    parent = n
+    for _ in range(ctx.cfg["plateau"]["branch_window"]):
+        parent = mk(ctx.tree, "refine", parent, score=.4)
+    selected, _ = ctrl.choose(build_state(ctx), reserve=False)
+    assert selected.parent is n and selected.action == "refine" and selected.permit == "complement"
+    # A completed child can restore ordinary exploration priority with a blend
+    # even when it ties the branch best and supplied no next-change proposal.
+    from shutil import copytree
+    child = mk(ctx.tree, "refine", n, score=n.score, has_artifacts=True,
+               artifact_verification={"passed": True})
+    copytree(directory, ctx.executor.run_dir(child.id) / "out")
+    ctrl.used_plateau_priority[n.branch_id] = n.id
+    ctrl.finish_offer(selected, child, None)
+    assert n.branch_id in ctrl.used_plateau_priority
+    child.artifact_verification["probabilities_verified"] = True
+    ctrl.finish_offer(selected, child, None)
+    assert n.branch_id not in ctrl.used_plateau_priority
     n.structured_plan = None
     selected, log = ctrl.choose(build_state(ctx), reserve=False)
     assert selected is None and log["reason"] == "no_deliverable_action"
+
+
+def plateau_context(tmp_path):
+    cfg = course_config()
+    ctx = make_ctx(tmp_path)
+    ctx.cfg["control"] = cfg["control"]
+    ctx.cfg["search"]["max_drafts"] = 2
+    ledger = Ledger(tmp_path / "ops.sqlite")
+    ledger.configure_budget(cfg["control"]["cost_cap"])
+    ctx.gateway = SimpleNamespace(ledger=ledger)
+    best = mk(ctx.tree, "draft", ctx.tree.root, score=.8)
+    parent = best
+    for _ in range(ctx.cfg["plateau"]["branch_window"]):
+        parent = mk(ctx.tree, "refine", parent, score=.7)
+    return ctx, AdaptiveController(ctx), best
+
+
+def test_plateau_priority_waits_across_parents_and_keeps_ordinary_competition(tmp_path):
+    ctx, ctrl, best = plateau_context(tmp_path)
+    state = build_state(ctx)
+    ctrl.turn = 3
+    first, _ = ctrl.choose(state)
+    assert first.action == "retrospect" and first.plateau_best_id == best.id
+    second, why = ctrl.choose(state, reserve=False)
+    assert second.action == "draft" and why["plateau_probes_in_flight"] == [best.branch_id]
+    # Simulate the no-billing gateway response, then a paid generation with no usable child.
+    ledger = ctx.gateway.ledger
+    op = ledger.claim("transient")
+    send = ledger.begin(op, "planner", "p", "s", .2)
+    ledger.finish(send, None, {}, "rate_limited")
+    first.parent.pending_children -= 1
+    ctrl.finish_offer(first, None, op)
+    ctrl.turn = 3
+    retry, _ = ctrl.choose(state)
+    assert retry.plateau_best_id == best.id
+    op = ledger.claim("paid")
+    send = ledger.begin(op, "planner", "q", "s", .2)
+    ledger.finish(send, .12, {}, "received")
+    retry.parent.pending_children -= 1
+    ctrl.finish_offer(retry, None, op)
+    ctrl.turn = 3
+    priority, why = ctrl.choose(state, reserve=False)
+    assert priority.action == "draft" and why["plateau_priority_used"] == [best.branch_id]
+    ordinary, _ = ctrl.choose(state)
+    assert ordinary.parent.branch_id == best.branch_id and ordinary.action == "retrospect"
+    better = mk(ctx.tree, "retrospect", ordinary.parent, score=.85)
+    ordinary.parent.pending_children -= 1
+    ctrl.finish_offer(ordinary, better, op)
+    assert best.branch_id not in ctrl.used_plateau_priority
+    parent = better
+    for _ in range(ctx.cfg["plateau"]["branch_window"]):
+        parent = mk(ctx.tree, "refine", parent, score=.81)
+    ctrl.turn = 3
+    assert ctrl.choose(state)[0].plateau_best_id == better.id
+
+
+@pytest.mark.parametrize("billed", [False, True])
+def test_worker_settles_plateau_priority_after_generation_deferral(tmp_path, monkeypatch, billed):
+    from superagent.search import SearchController, StepRecord, Task
+
+    ctx, ctrl, best = plateau_context(tmp_path)
+    ctx.control = ctrl
+    ctx.gateway.cooldown_until = 0
+    worker = SearchController(ctx)
+
+    def defer(action, parent):
+        assert action in ("retrospect", "borrow")
+        ledger = ctx.gateway.ledger
+        if billed:
+            attempt = ledger.begin(ctx._local.operation_id, "planner", "plan", "s", .2)
+            ledger.finish(attempt, .1, {}, "received")
+        raise BudgetDeferred(.5, ledger.ordinary_limit)
+
+    monkeypatch.setattr(worker.ops, "_generate", defer)
+    record = StepRecord()
+    worker._adaptive_step(Task("search"), record)
+    assert record.details["budget_deferred"]["limit"] == 14
+    assert not ctrl.leases and record.selected.pending_children == 0
+    assert (best.branch_id in ctrl.used_plateau_priority) == billed
+    decision = json.loads(ctx.paths.decisions.read_text(encoding="utf-8").splitlines()[-1])
+    assert decision["operation_id"] and decision["new_node_id"] is None
+    charges = ctx.gateway.ledger.charges([decision["operation_id"]])
+    assert charges.get(decision["operation_id"], 0) == pytest.approx(.1 if billed else 0)
+
+
+def test_plateau_control_allows_two_concurrent_parents_at_same_budget(tmp_path):
+    ctx, ctrl, best = plateau_context(tmp_path)
+    assert ctx.gateway.ledger.ordinary_limit == 14
+    ctrl.policy["limit_plateau_priority"] = False
+    state = build_state(ctx)
+    first, _ = ctrl.choose(state)
+    second, _ = ctrl.choose(state)
+    assert first.parent.branch_id == second.parent.branch_id == best.branch_id
+    assert first.parent is not second.parent and first.action == second.action == "retrospect"
 
 
 def test_only_the_suspended_first_rescue_can_resume_at_tail(tmp_path):

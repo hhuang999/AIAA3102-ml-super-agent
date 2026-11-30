@@ -441,6 +441,7 @@ class SearchController:
                     return not any(v.has_artifacts and (v.artifact_verification or {}).get("passed")
                                    for v in ctx.tree.sorted_ok())
             ctx.gateway.set_offer(choice.permit, still_needs_rescue if choice.permit == "rescue" else None)
+        ctx._local.last_claimed_operation = None
         ctx._local.tail_target = (n.structured_plan or {}).get("next_change") if choice.permit in ("improve", "complement") else None
         ctx._local.generation_execution_reserve = choice.execution if choice.action != "promote" else 0.0
         try:
@@ -451,7 +452,7 @@ class SearchController:
             ctx._local.tail_target = None
             ctx._local.generation_execution_reserve = 0.0
             with ctx.tree.lock:
-                ctrl.leases.discard((n.id,choice.action))
+                ctrl.finish_offer(choice, rec.new_node, ctx._local.last_claimed_operation)
 
     def _synthesis_time_ok(self, scfg: dict[str, Any]) -> bool:
         """Whether a synthesis step still fits in the usable time.
@@ -922,6 +923,8 @@ class SearchController:
             "new_node_id": rec.new_node.id if rec.new_node is not None and rec.new_node.in_tree else None,
             "outcome": rec.outcome or {"failed": None, "score": None, "forced_return": False, "returned_to_root": False, "reward": None},
         }
+        if rec.mode == "adaptive":
+            row["operation_id"] = getattr(ctx._local, "last_claimed_operation", None)
         append_jsonl(ctx.paths.decisions, row)
 
     def _discard(self, parent: Node, node: Node | None, reserved: bool, d: Dispatch | None, rec: StepRecord | None = None) -> None:

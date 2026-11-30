@@ -34,6 +34,8 @@ experience:
     enabled: false
 
 control:
+  adaptive:
+    limit_plateau_priority: true
   cost_cap:
     ordinary_limit: 14.0
     mode: "enforce"

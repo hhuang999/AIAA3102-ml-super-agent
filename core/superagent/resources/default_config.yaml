@@ -251,6 +251,7 @@ control:
     initial_other_seconds: 180
     initial_operation_cost: 0.10   # Whole generated operation before comparable priced samples (in llm.currency).
     max_rung: 3
+    limit_plateau_priority: false
     explore_every: 4
   controller: "adaptive"              # adaptive | rules | static | <module>:<Class> (a subclass of superagent.control.Controller).
   time_allocation:                 # Splits the remaining time into steps of a planned size.
