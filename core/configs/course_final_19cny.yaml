@@ -35,7 +35,7 @@ experience:
 
 control:
   cost_cap:
-    ordinary_limit: 16.0
+    ordinary_limit: 14.0
     mode: "enforce"
     limit: 20.0
     currency: "CNY"

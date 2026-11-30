@@ -44,8 +44,9 @@ def test_concurrent_front_and_workers_share_physical_gate(tmp_path):
     group = g._group(role)
     reserve = (group["input_price_per_million"] * 66 +
                group["output_price_per_million"] * g.output_limit(role)) / 1e6
-    old = g.ledger.begin(None, "old", "previous", "s", 10)
-    g.ledger.finish(old, 16 - reserve - 1e-8, {}, "received")
+    prior_cost = g.ledger.ordinary_limit - reserve - 1e-8
+    old = g.ledger.begin(None, "old", "previous", "s", prior_cost)
+    g.ledger.finish(old, prior_cost, {}, "received")
     outcomes = []
     def call(gateway):
         ready.wait(10)
@@ -72,10 +73,11 @@ def test_concurrent_front_and_workers_share_physical_gate(tmp_path):
 def test_reservations_refund_unknown_and_rescue(tmp_path):
     ledger = Ledger(tmp_path / "ops.sqlite")
     ledger.configure_budget(course_config()["control"]["cost_cap"])
-    first = ledger.begin("previous", "worker", "a", "s", 15.88)
+    assert (ledger.ordinary_limit, ledger.paid_limit, ledger.limit) == (14, 19, 20)
+    first = ledger.begin("previous", "worker", "a", "s", 13.88)
     with pytest.raises(BudgetDeferred):
         ledger.begin("probe", "planner", "b", "s", .2)
-    hold = ledger.begin("best", "planner", "c", "s", 3.1, permit="improve")
+    hold = ledger.begin("best", "planner", "c", "s", 5.1, permit="improve")
     with pytest.raises(BudgetDeferred):
         ledger.begin("better", "patch", "d", "s", .12, permit="improve")
     ledger.finish(hold, None, {}, "transport_error")
@@ -84,7 +86,7 @@ def test_reservations_refund_unknown_and_rescue(tmp_path):
     assert not ledger.finish(hold, .01, {}, "received")
     assert ledger.summary()["known_cost"] == .02
     ledger.begin("better","patch","e","s",.12,permit="improve")
-    ledger.finish(first, 15.88, {}, "received")
+    ledger.finish(first, 13.88, {}, "received")
     ledger.begin("repair-1","repair","f","s",.2,permit="rescue")
     ledger.begin("repair-1","review","g","s",.2,permit="rescue")
     with pytest.raises(PermanentCall, match="rescue"):
@@ -99,8 +101,8 @@ def test_tail_uses_completed_predictions_and_keeps_local_rungs(tmp_path):
     ledger = Ledger(tmp_path / "ops.sqlite")
     ledger.configure_budget(cfg["control"]["cost_cap"])
     ctx.gateway = SimpleNamespace(ledger=ledger)
-    hold = ledger.begin(None, "front", "front", "s", 16)
-    ledger.finish(hold,16,{},"received")
+    hold = ledger.begin(None, "front", "front", "s", ledger.ordinary_limit)
+    ledger.finish(hold, ledger.ordinary_limit, {}, "received")
     ctrl = AdaptiveController(ctx)
     ids = [str(i) for i in range(8)]
     ctx.task_spec = TaskSpec("accuracy", ["0","1"], ["id","label"], pd.Series(["0"]*8, index=ids),
@@ -120,8 +122,8 @@ def test_tail_uses_completed_predictions_and_keeps_local_rungs(tmp_path):
         else:
             assert selected is None
         parent = n
-    other = ledger.begin("winner","review","r","s",3,permit="improve")
-    ledger.finish(other,3,{},"received")
+    other = ledger.begin("winner","review","r","s",5,permit="improve")
+    ledger.finish(other,5,{},"received")
     assert not ctrl.should_finish(build_state(ctx)).allow
     n.checkpoint = {"epoch":4, "total_epochs":4, "next_seconds":1, "delivery_seconds":1, "can_continue":True,
                     "progress":{"optimizer_steps":4,"model_sha256":"a"*64,"optimizer_sha256":"b"*64}}
@@ -138,7 +140,7 @@ def test_late_complement_compares_frozen_blend_to_champions_actual_labels(tmp_pa
     ledger = Ledger(tmp_path / "operations.sqlite")
     ledger.configure_budget(cfg["control"]["cost_cap"])
     ctx.gateway = SimpleNamespace(ledger=ledger)
-    held = ledger.begin(None, "front", "front", "s", 16)
+    held = ledger.begin(None, "front", "front", "s", ledger.ordinary_limit)
     ledger.finish(held, None, {}, "transport_error")
     ctrl = AdaptiveController(ctx)
     ids = [str(i) for i in range(8)]
@@ -175,8 +177,8 @@ def test_only_the_suspended_first_rescue_can_resume_at_tail(tmp_path):
     ledger.configure_budget(cfg["control"]["cost_cap"])
     ctx.gateway = SimpleNamespace(ledger=ledger)
     ctrl = AdaptiveController(ctx)
-    hold = ledger.begin(None, "front", "initial", "s", 16)
-    ledger.finish(hold, 16, {}, "received")
+    hold = ledger.begin(None, "front", "initial", "s", ledger.ordinary_limit)
+    ledger.finish(hold, ledger.ordinary_limit, {}, "received")
     nodes = [mk(ctx.tree, "draft", ctx.tree.root, failed=True, code="x=1", error_type="KeyError",
                 error_message="missing x") for _ in range(2)]
     original = nodes[0]
