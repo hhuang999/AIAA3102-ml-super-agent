@@ -1,13 +1,16 @@
 """Exercise the installed server command and independently replay the collected package."""
+from contextlib import closing
 import csv
 import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -46,6 +49,14 @@ def test_server_entry_offline(tmp_path, modality):
     detail = (jobs[0] / "run/adapter/core.stderr.log") if jobs else None
     assert result.returncode == 0, result.stdout + result.stderr + (detail.read_text()[-3000:] if detail and detail.exists() else "")
     job, = jobs
+    logs = job / "run/core/logs"
+    control = yaml.safe_load((logs / "config_used.yaml").read_text())["control"]
+    assert control["controller"] == "adaptive"
+    assert control["adaptive"]["limit_plateau_priority"]
+    cap = control["cost_cap"]
+    assert (cap["ordinary_limit"], cap["limit"] * cap["warn_fraction"], cap["limit"]) == (14, 19, 20)
+    mode = json.loads((logs / "course_mode.json").read_text())
+    assert mode["local_only"] and not mode["api_configured"]
     receipt_path, = (job / "run/core/runs").glob("*/artifact_verification.json")
     receipt = json.loads(receipt_path.read_text())
     assert receipt["passed"] and receipt["probabilities_verified"]
@@ -64,7 +75,10 @@ def test_server_entry_offline(tmp_path, modality):
     assert evidence["collection"]["inference_only_verified"] is True
     receipt = json.loads(next((package / "final/members").glob("*/artifact_verification.json")).read_text())
     assert receipt["passed"] and receipt["reloaded_predictions_match"] and receipt["corrupt_weights_rejected"]
-    assert (package / "operations.sqlite").is_file()
+    ledger_path = package / "operations.sqlite"
+    assert ledger_path.is_file()
+    with closing(sqlite3.connect(ledger_path)) as ledger:
+        assert ledger.execute("SELECT count(*) FROM attempts").fetchone() == (0,)
     data = tmp_path / "public"
     data.mkdir()
     for name in ("val.csv", "test.csv"):

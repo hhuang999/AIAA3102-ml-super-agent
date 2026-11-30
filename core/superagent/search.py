@@ -637,9 +637,9 @@ class SearchController:
                         admitted = rec.details.get("admission", {}).get("selected", {})
                         if (admitted.get("budget_permission", "ordinary") != "ordinary"
                                 and exc.limit == ctx.gateway.ledger.ordinary_limit):
-                            # The plan changed targets or escalated to a rewrite.
+                            # This request needs ordinary funds (for example, a rescue rewrite).
                             # It can compete again when ordinary funds are available.
-                            ctx.control.changed_targets.add((parent.id, rec.action))
+                            ctx.control.closed_tail_targets.add((parent.id, rec.action))
                 rec.details["budget_deferred"] = {"request_reserve": exc.reserve, "limit": exc.limit}
                 if node is not None:
                     self._suspend_review(parent, node, rec, exc)

@@ -22,8 +22,11 @@ def fingerprint(value):
     ).hexdigest()
 
 
-def operation_signature(action, parent, ctx):
-    return fingerprint([action, parent.id, parent.code, ctx.task_desc, ctx.cfg["llm"]])
+def operation_signature(action, parent, ctx, *, target=None):
+    parts = [action, parent.id, parent.code, ctx.task_desc, ctx.cfg["llm"]]
+    if target is not None:
+        parts.append(target)
+    return fingerprint(parts)
 
 
 class DeferredCall(LLMUnavailableError):

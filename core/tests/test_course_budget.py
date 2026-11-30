@@ -109,6 +109,7 @@ def test_tail_uses_completed_predictions_and_keeps_local_rungs(tmp_path):
                              ["test"], "p", "hash", False)
     ctx.task_spec.validation_blocks = [ids[:4],ids[4:]]
     parent = ctx.tree.root
+    previous = None
     for rank in range(4):
         n = mk(ctx.tree, "draft" if rank == 0 else "refine", parent, score=rank/4,
                artifact_verification={"passed":True},has_artifacts=True)
@@ -116,11 +117,17 @@ def test_tail_uses_completed_predictions_and_keeps_local_rungs(tmp_path):
         out = ctx.executor.run_dir(n.id) / "out"
         out.mkdir(parents=True)
         pd.DataFrame({"id":ids, "label":(["0"]*rank + ["1"]*(4-rank))*2}).to_csv(out / "val_predictions.csv",index=False)
+        if previous is not None:
+            ctrl.finish_offer(previous, n, None)
+            assert ctrl._tail_evidence(parent, "refine", ledger.summary()) is None
         selected, _ = ctrl.choose(build_state(ctx), reserve=False)
         if rank:
             assert selected.parent is n and selected.permit == "improve"
+            ctrl.finish_offer(selected, None, None)  # Deferred before the trial completes.
+            assert ctrl.choose(build_state(ctx), reserve=False)[0].parent is n
         else:
             assert selected is None
+        previous = selected
         parent = n
     other = ledger.begin("winner","review","r","s",5,permit="improve")
     ledger.finish(other,5,{},"received")
@@ -207,6 +214,7 @@ def test_plateau_priority_waits_across_parents_and_keeps_ordinary_competition(tm
     ctrl.turn = 3
     first, _ = ctrl.choose(state)
     assert first.action == "retrospect" and first.plateau_best_id == best.id
+    assert first.parent is not best  # A root-level draft has no usable retrospective trajectory.
     second, why = ctrl.choose(state, reserve=False)
     assert second.action == "draft" and why["plateau_probes_in_flight"] == [best.branch_id]
     # Simulate the no-billing gateway response, then a paid generation with no usable child.
@@ -238,6 +246,16 @@ def test_plateau_priority_waits_across_parents_and_keeps_ordinary_competition(tm
         parent = mk(ctx.tree, "refine", parent, score=.81)
     ctrl.turn = 3
     assert ctrl.choose(state)[0].plateau_best_id == better.id
+
+
+def test_guarded_borrow_needs_another_successful_branch(tmp_path):
+    ctx, ctrl, best = plateau_context(tmp_path)
+    ctx.cfg["operators"]["borrow"]["start_fraction"] = 0
+    ctx.cfg["operators"]["retrospect"]["min_steps"] = 10
+    assert ctrl.choose(build_state(ctx), reserve=False)[0].action == "draft"
+    mk(ctx.tree, "draft", ctx.tree.root, score=.75)
+    choice, _ = ctrl.choose(build_state(ctx), reserve=False)
+    assert choice.action == "borrow" and choice.parent.branch_id == best.branch_id
 
 
 @pytest.mark.parametrize("billed", [False, True])
@@ -278,6 +296,64 @@ def test_plateau_control_allows_two_concurrent_parents_at_same_budget(tmp_path):
     second, _ = ctrl.choose(state)
     assert first.parent.branch_id == second.parent.branch_id == best.branch_id
     assert first.parent is not second.parent and first.action == second.action == "retrospect"
+
+
+def test_directed_operation_resumes_its_own_candidate(tmp_path, monkeypatch):
+    from superagent.llm.ledger import operation_signature
+    from superagent.operators import GenOutcome, Operators
+
+    ctx, _, parent = plateau_context(tmp_path)
+    ledger = ctx.gateway.ledger
+    ops = Operators(ctx)
+    signature = operation_signature("refine", parent, ctx)
+    ordinary = ledger.claim(signature)
+    ledger.put(ordinary, "candidate", signature,
+               dict(kind="refine", plan="ordinary", code="x = 1", structured_plan=None, details={}, fallback=None))
+    ledger.state(ordinary, "suspended")
+
+    def generate(action, selected):
+        node = ops._new_node(ctx._local.operation_id, action, selected, "directed", "x = 2")
+        return GenOutcome(node, action)
+
+    monkeypatch.setattr(ops, "_generate", generate)
+    ctx._local.tail_target = {"model_def": "change depth"}
+    directed = ops.generate("refine", parent).node
+    assert directed.id != ordinary and directed.plan == "directed"
+    ledger.state(directed.id, "suspended")
+    ctx.tree.discard(directed)
+    monkeypatch.setattr(ops, "_generate", lambda *_: pytest.fail("the directed candidate should resume"))
+    assert ops.generate("refine", parent).node.id == directed.id
+
+
+@pytest.mark.parametrize("matches", [False, True])
+def test_directed_plan_stops_before_unapproved_paid_codegen(tmp_path, monkeypatch, matches):
+    from superagent import operators
+    from superagent.codegen import PatchResult
+
+    ctx, _, parent = plateau_context(tmp_path)
+    ctx.flags["course"] = True
+    ctx._local.tail_target = {"model_def": "change depth"}
+    ops = operators.Operators(ctx)
+    component = "model_def" if matches else "data_prep"
+    monkeypatch.setattr(operators, "structured_plan",
+                        lambda *_: {"components": [component], "changes": {component: "alternative"}})
+    patch_calls = []
+    def patch(*args, **kwargs):
+        patch_calls.append(args[0])
+        return PatchResult(None, 0, 1, False, "")
+    monkeypatch.setattr(ops.codegen, "patch", patch)
+    monkeypatch.setattr(ops.codegen, "full_script", lambda *_a, **_kw: pytest.fail("no directed rewrite"))
+    prompt = operators.builders.OpPrompt("refine", "", [], "")
+    details = {}
+    _, code, plan, _ = ops._plan_and_patch(prompt, parent, "directed", False, details)
+    assert not code
+    if matches:
+        assert patch_calls == ["patch_coder"]
+        assert plan["changes"] == ctx._local.tail_target
+        assert details["fallback"] == "tail_patch_failed"
+    else:
+        assert not patch_calls and plan is None
+        assert details["fallback"] == "tail_target_mismatch"
 
 
 def test_only_the_suspended_first_rescue_can_resume_at_tail(tmp_path):

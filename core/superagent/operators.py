@@ -121,7 +121,8 @@ class Operators:
         ledger = getattr(self.ctx.gateway, "ledger", None)
         if not ledger:
             return self._generate(action,parent)
-        sig = operation_signature(action, parent, self.ctx)
+        target = getattr(self.ctx._local, "tail_target", None)
+        sig = operation_signature(action, parent, self.ctx, target=target)
         op=ledger.claim(sig)
         self.ctx._local.last_claimed_operation = op
         self.ctx._local.operation_id=op
@@ -326,7 +327,7 @@ class Operators:
                             f"{r.record_id} (effect {r.effect:+d}): {r.plan[:600]}, {r.method_summary[:300]}" for r in matches)
                 plan_obj = structured_plan(ctx.gateway, system, user, node_id)
         except StructuredOutputError as exc:
-            if ctx.flags.get("course"):
+            if target or ctx.flags.get("course"):
                 details["fallback"] = "no_valid_plan"
                 return "", "", None, str(exc)
             log.info("planning failed for %s: %s; using full-script mode", node_id, exc)
@@ -339,9 +340,9 @@ class Operators:
             return r.extracted.plan, r.extracted.code, None, r.last_reply
         if target:
             if set(plan_obj["components"]) != set(target):
-                ctx.gateway.restrict_offer()
-            else:
-                plan_obj["changes"] = dict(target)
+                details["fallback"] = "tail_target_mismatch"
+                return "", "", None, "Planner selected components outside the admitted target."
+            plan_obj["changes"] = dict(target)
         if ledger:
             ledger.put(node_id,"validated_plan",sig,plan_obj)
         plan_text = render_plan(plan_obj)
@@ -355,6 +356,9 @@ class Operators:
         details["patch_attempts"] = pr.attempts
         if pr.code is not None and not pr.partial:
             return plan_text, pr.code, plan_obj, ""
+        if target:
+            details["fallback"] = "tail_patch_failed"
+            return plan_text, "", plan_obj, "Patch could not apply the admitted target."
         details["fallback"] = "patch_failed_full_script"
         details["codegen"] = "full_script"
         system, user = builders.op_full_script(op, plan_text)

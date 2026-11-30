@@ -14,6 +14,7 @@ from .base import Controller, ControlLog, Decision
 from .rules import CostCapRule
 from ..training import progress_available
 from ..scheduling import branch_plateau, synthesis_conditions
+from ..textfmt import trajectory_nodes
 
 log = logging.getLogger("superagent")
 
@@ -263,7 +264,7 @@ class AdaptiveController(Controller):
         self.denials = 0
         self.rejected_reserves = {}
         self.observations = {}
-        self.changed_targets = set()
+        self.closed_tail_targets = set()
 
     def _first(self, key: str) -> bool:
         with self._lock:
@@ -445,7 +446,7 @@ class AdaptiveController(Controller):
 
     def _tail_evidence(self, node, kind, account):
         ctx = self.ctx
-        if (node.id, kind) in self.changed_targets:
+        if kind not in ("refine", "repair") or (node.id, kind) in self.closed_tail_targets:
             return None
 
         def verified(n):
@@ -457,7 +458,9 @@ class AdaptiveController(Controller):
             if (account.get("rescue_operation") is None
                     or account.get("suspended_rescue_signature") == operation_signature(kind, node, ctx)):
                 return "rescue"
-        if kind != "refine" or not verified(node) or champion is None:
+        if kind != "refine" or not ctx.cfg["codegen"]["patch_mode"]:
+            return None
+        if champion is None or not verified(node):
             return None
         # Only an already proposed, concrete change can buy directed follow-up.
         if not (node.structured_plan or {}).get("next_change"):
@@ -520,7 +523,11 @@ class AdaptiveController(Controller):
 
     def finish_offer(self, choice, node, operation_id):
         """Called under the tree lock after publication or discard, including failed sends."""
-        self.leases.discard((choice.parent.id, choice.action))
+        key = (choice.parent.id, choice.action)
+        self.leases.discard(key)
+        if choice.permit in ("improve", "complement") and node is not None and node.in_tree:
+            # A finished trial uses this parent's target. A different child can bring new evidence.
+            self.closed_tail_targets.add(key)
         branch = choice.parent.branch_id
         if choice.plateau_best_id is None and branch not in self.used_plateau_priority:
             return
@@ -650,7 +657,13 @@ class AdaptiveController(Controller):
                 "combine distinct successful branches on a global plateau",
                 1.3,
             )
-        rank = {n.id: i for i, n in enumerate(tree.sorted_ok())}
+        ranked = tree.sorted_ok()
+        rank = {n.id: i for i, n in enumerate(ranked)}
+        retrospect = cfg["operators"]["retrospect"]
+        borrow = cfg["operators"]["borrow"]
+        cross_branch_reference = (
+            len({n.branch_id for n in ranked}) > 1 and borrow["per_branch"] > 0 and borrow["max_refs"] > 0
+        )
         for n in tree.nodes[1:]:
             if n.dead_end:
                 continue
@@ -697,21 +710,22 @@ class AdaptiveController(Controller):
                 cfg["plateau"]["enabled"],
                 True,
             )
-            if plateau and cfg["operators"]["retrospect"]["enabled"]:
+            if plateau and retrospect["enabled"]:
                 if course:
                     add(n, "refine", "follow a validated change on a plateau branch",
                         merit * novelty, tail_only=True)
-                add(
-                    n,
-                    "retrospect",
-                    "test a revised hypothesis using the branch trajectory",
-                    merit * 0.85,
-                )
+                if not guard or len(trajectory_nodes(n, retrospect["max_steps"])) >= retrospect["min_steps"]:
+                    add(
+                        n,
+                        "retrospect",
+                        "test a revised hypothesis using the branch trajectory",
+                        merit * 0.85,
+                    )
                 if (
-                    cfg["operators"]["borrow"]["enabled"]
+                    borrow["enabled"]
                     and len(rank) > 1
-                    and (ctx.progress() or 0)
-                    >= cfg["operators"]["borrow"]["start_fraction"]
+                    and (ctx.progress() or 0) >= borrow["start_fraction"]
+                    and (not guard or cross_branch_reference)
                 ):
                     add(n, "borrow", "try a method from another branch", merit * 0.7)
             else:
