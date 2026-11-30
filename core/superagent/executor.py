@@ -205,7 +205,8 @@ class Executor:
                 fh.write(code)
         link = d / "data"
         if self.isolation is None and not link.exists() and not link.is_symlink():
-            os.symlink(self.prepared_dir.resolve(), link)
+            from .task_io import link_input
+            link_input(self.prepared_dir, link)
         (d / "work").mkdir(exist_ok=True)
         (d / "out").mkdir(exist_ok=True)
         return d

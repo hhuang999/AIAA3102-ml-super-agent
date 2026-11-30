@@ -106,6 +106,19 @@ def _extract_zip(zip_path: Path, dest: Path) -> None:
         tmp.rename(dest)
 
 
+def link_input(source, target):
+    """Use links on the server; developer Windows machines may lack the symlink privilege."""
+    try:
+        target.symlink_to(source.resolve(), target_is_directory=source.is_dir())
+    except OSError:
+        if os.name != "nt":
+            raise
+        if source.is_dir():
+            shutil.copytree(source, target)
+        else:
+            shutil.copy2(source, target)
+
+
 def prepare_data(data_dir: str | os.PathLike[str], prepared_dir: str | os.PathLike[str]) -> Path:
     """Build a read-only view of ``data_dir``: symlinks to entries, extracted archives."""
     src = Path(data_dir).resolve()
@@ -127,5 +140,5 @@ def prepare_data(data_dir: str | os.PathLike[str], prepared_dir: str | os.PathLi
         else:
             link = dst / entry.name
             if not link.exists() and not link.is_symlink():
-                os.symlink(entry, link)
+                link_input(entry, link)
     return dst

@@ -65,8 +65,8 @@ def package_files(root, deadline=None):
     return files, weights
 
 
-def same_predictions(original, replay, probability):
-    for name in ("predictions.csv", "val_predictions.csv"):
+def same_predictions(original, replay, probability, names=("predictions.csv", "val_predictions.csv")):
+    for name in names:
         if any((folder / name).is_symlink() or not (folder / name).is_file() for folder in (original, replay)):
             return False
         a = pd.read_csv(original / name, dtype=str, keep_default_na=False)
@@ -78,7 +78,7 @@ def same_predictions(original, replay, probability):
             or b.iloc[:, 0].duplicated().any()
         ):
             return False
-        if name == "predictions.csv" and a.iloc[:, 0].tolist() != b.iloc[:, 0].tolist():
+        if name in ("predictions.csv", "test_probabilities.csv") and a.iloc[:, 0].tolist() != b.iloc[:, 0].tolist():
             return False
         a, b = (
             a.set_index(a.columns[0]).sort_index(),
@@ -102,7 +102,7 @@ def verify(executor, run_dir, slot, deadline, abort, inputs, probability, *, spe
     package = run_dir / "out/model"
     try:
         isolated = getattr(executor, "isolation", None) is not None
-        if not inputs and not isolated:
+        if not inputs and not isolated and not getattr(executor, "inference_dir", None):
             raise ValueError(
                 "task.yaml must declare inference_inputs without training data"
             )
@@ -125,11 +125,14 @@ def verify(executor, run_dir, slot, deadline, abort, inputs, probability, *, spe
             data, output = fresh / "data", fresh / "out"
             data.mkdir()
             output.mkdir()
-            for name in (() if isolated else inputs):
+            source_view = getattr(executor, "inference_dir", None)
+            public_inputs = [p.name for p in source_view.iterdir()] if source_view else inputs
+            for name in (() if isolated else public_inputs):
                 target = data / name
                 target.parent.mkdir(parents=True, exist_ok=True)
-                source = executor.prepared_dir / name
-                target.symlink_to(source.resolve(), target_is_directory=source.is_dir())
+                from .task_io import link_input
+                source = (source_view or executor.prepared_dir) / name
+                link_input(source, target)
             env = {
                 "PYTHONPATH": os.pathsep.join(
                     filter(
@@ -167,6 +170,11 @@ def verify(executor, run_dir, slot, deadline, abort, inputs, probability, *, spe
                     "reloaded model predictions differ from training outputs"
                 )
             receipt["reloaded_predictions_match"] = True
+            sidecars = ("val_probabilities.csv", "test_probabilities.csv")
+            try:
+                receipt["probabilities_verified"] = same_predictions(run_dir / "out", output, True, sidecars)
+            except (OSError, ValueError, TypeError):
+                receipt["probabilities_verified"] = False
             if spec is not None:
                 receipt["score"] = spec.grade(output)
                 if not np.isclose(receipt["score"], spec.grade(run_dir / "out"), atol=1e-7, rtol=1e-6):

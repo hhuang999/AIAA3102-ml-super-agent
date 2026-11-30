@@ -6,7 +6,6 @@ contributes its header, row count and array shape, so held-out labels never reac
 from __future__ import annotations
 
 import csv
-import json
 from pathlib import Path
 
 SPLIT_WORDS = {
@@ -16,7 +15,8 @@ SPLIT_WORDS = {
 }
 DOC_SUFFIXES = ('.md', '.txt', '.rst')
 MAX_DOC_CHARS = 6000
-MAX_JSON_CHARS = 2000
+IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.bmp', '.webp'}
+PUBLIC_DOCUMENTS = {'readme', 'task', 'description', 'instructions', 'task_description', 'requirements'}
 SAMPLE_ROWS = 3
 MAX_LABEL_VALUES = 50
 
@@ -38,7 +38,7 @@ def _csv_profile(path, split):
         except StopIteration:
             return {'columns': [], 'rows': 0}
         rows, samples = 0, []
-        values = {c: {} for c in columns} if split in ('train', 'val') else None
+        values = {c: {} for c in columns} if split == 'train' else None
         for row in reader:
             rows += 1
             if split == 'train' and len(samples) < SAMPLE_ROWS:
@@ -67,7 +67,7 @@ def _npy_profile(path, split, trusted_pickle):
     info = {'shape': list(array.shape), 'dtype': str(array.dtype), 'needs_pickle': array.dtype == object}
     if split == 'train' and array.ndim == 2:
         info['sample_rows'] = [[str(v)[:60] for v in row] for row in array[:SAMPLE_ROWS]]
-    if split in ('train', 'val') and array.ndim == 1:
+    if split == 'train' and array.ndim == 1:
         unique, counts = np.unique(array, return_counts=True)
         if len(unique) <= MAX_LABEL_VALUES:
             info['values'] = {str(u): int(c) for u, c in zip(unique, counts)}
@@ -81,6 +81,15 @@ def scan_folder(folder, *, trusted_pickle=False):
         raise ValueError(f'Not a folder: {root}')
     files, docs = [], {}
     for path in sorted(root.iterdir()):
+        if path.is_dir() and not path.is_symlink() and path.name.lower() in {s for words in SPLIT_WORDS.values() for s in words}:
+            images = [p for p in path.rglob('*') if p.is_file() and not p.is_symlink() and p.suffix.lower() in IMAGE_SUFFIXES]
+            if images:
+                split = split_of(path.name)
+                entry = {'name': path.name, 'kind': 'images', 'split': split, 'rows': len(images)}
+                if split == 'train':
+                    entry['classes'] = sorted({p.relative_to(path).parts[0] for p in images if len(p.relative_to(path).parts) == 2})
+                files.append(entry)
+            continue
         if path.is_symlink() or not path.is_file() or path.name.startswith('.'):
             continue
         name, suffix = path.name, path.suffix.lower()
@@ -93,15 +102,10 @@ def scan_folder(folder, *, trusted_pickle=False):
             entry.update(_npy_profile(path, entry['split'], trusted_pickle))
         elif suffix in DOC_SUFFIXES:
             entry['kind'] = 'doc'
-            docs[name] = path.read_text(encoding='utf-8', errors='replace')[:MAX_DOC_CHARS]
+            if path.stem.casefold() in PUBLIC_DOCUMENTS:
+                docs[name] = path.read_text(encoding='utf-8', errors='replace')[:MAX_DOC_CHARS]
         elif suffix == '.json':
             entry['kind'] = 'json'
-            text = path.read_text(encoding='utf-8', errors='replace')
-            try:
-                json.loads(text)
-                docs[name] = text[:MAX_JSON_CHARS]
-            except ValueError:
-                pass
         else:
             entry['kind'] = 'other'
         files.append(entry)
@@ -109,4 +113,4 @@ def scan_folder(folder, *, trusted_pickle=False):
 
 
 def data_files(profile, kind=None):
-    return [f for f in profile['files'] if f['kind'] in ('csv', 'npy') and (kind is None or f['kind'] == kind)]
+    return [f for f in profile['files'] if f['kind'] in ('csv', 'npy', 'images') and (kind is None or f['kind'] == kind)]

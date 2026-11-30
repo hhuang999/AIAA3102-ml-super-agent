@@ -213,7 +213,11 @@ def assess(ctx: RunContext, node: Node, res: ExecResult) -> dict[str, object]:
         else:
             try:
                 node.score = ctx.task_spec.grade(output)
-                if not ctx.flags.get("formal"):
+                if ctx.flags.get("course") and not ctx.flags.get("recipe_nodes", {}).get(node.id):
+                    content = check_content(output / "predictions.csv", None, float(ctx.cfg["assessment"]["constant_ratio_threshold"]))
+                    if not content.ok:
+                        raise ValueError(f"constant or placeholder predictions: {content.message}")
+                if not (ctx.flags.get("formal") or ctx.flags.get("course")):
                     truth = ctx.task_spec.truth.rename_axis(ctx.task_spec.columns[0])
                     import pandas as pd
 
@@ -227,19 +231,46 @@ def assess(ctx: RunContext, node: Node, res: ExecResult) -> dict[str, object]:
                 node.failed = False
                 node.summary = f"Independent {ctx.task_spec.metric}: {node.score:.6f}"
                 node.method_summary = node.plan[:500]
+                if ctx.flags.get("course"):
+                    import ast
+                    import json
+                    imports = set()
+                    for item in ast.walk(ast.parse(node.code)):
+                        if isinstance(item, ast.Import):
+                            imports.update(alias.name.split(".")[0] for alias in item.names)
+                        elif isinstance(item, ast.ImportFrom) and item.module:
+                            imports.add(item.module.split(".")[0])
+                    package = json.loads((output / "model/inference.json").read_text(encoding="utf-8"))
+                    # Report the verified script and its model package separately from the planner's hypothesis.
+                    info["verified_method"] = {"recipe_id": package.get("recipe_id"), "script_imports": sorted(imports),
+                        "weight_files": package["weight_files"], "code_sha256": (res.artifact_verification or {}).get("code_sha256")}
+                    node.method_summary = str(info["verified_method"])[:500]
             except (OSError, ValueError) as exc:
                 node.predictions_ok = False
                 _fail(node, "task_contract")
                 node.summary = str(exc)
             else:
-                if ctx.flags.get("formal") or ctx.task_spec.metric == "accuracy":
+                if ctx.flags.get("course") and node.id not in ctx.flags.get("recipe_nodes", {}):
+                    policy = ctx.cfg["assessment"]["leak_check"]
+                    with ctx.tree.lock:
+                        previous = ctx.tree.best.score if ctx.tree.best else None
+                    if policy["enabled"] and (leak_triggered(node.score, ctx.direction.higher_is_better,
+                            policy["high_threshold"], policy["low_threshold"]) or jump_triggered(
+                            node.score, previous, ctx.direction.higher_is_better, policy["jump_ratio"])):
+                        info["leak_check_triggered"] = True
+                        finding = _ask_leak(ctx, node)
+                        if finding and leak_decision(finding["leak_found"], finding["certainty"]):
+                            _fail(node, "data_leak")
+                            node.summary = str(finding["evidence"])
+                            return _finish(ctx, node, info)
+                if ctx.flags.get("formal") or ctx.flags.get("course") or ctx.task_spec.metric == "accuracy":
                     try:
                         _classification_diagnostic(ctx, node, output, info)
                     except (OSError, ValueError) as exc:
                         info["comparison_unavailable"] = str(exc)
         if not node.method_summary and node.plan:
             node.method_summary = node.plan[:METHOD_SUMMARY_FALLBACK_CHARS]
-        if ctx.flags.get("formal"):
+        if ctx.flags.get("formal") or ctx.flags.get("course"):
             from .utils import atomic_write_json
 
             atomic_write_json(ctx.executor.run_dir(node.id) / "score.json", {

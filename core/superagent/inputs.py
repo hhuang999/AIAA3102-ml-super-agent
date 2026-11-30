@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import struct
 from dataclasses import asdict, dataclass
@@ -123,7 +124,10 @@ def _project(prepared, view, binding, classes, blocked):
                     target = view / asset
                     target.parent.mkdir(parents=True, exist_ok=True)
                     if not target.exists():
-                        shutil.copyfile(source, target)
+                        try:
+                            os.link(source, target)
+                        except OSError:
+                            shutil.copyfile(source, target)
             table.loc[:, [c for c in table.columns if c in fields]].to_csv(dest, index=False)
         else:
             from tfrecord import TFRecordWriter, example_pb2
@@ -199,7 +203,12 @@ def prepare_inputs(task, prepared, spec, root, *, profile_config):
             sample_df[c] = 1 / len(spec.classes) if spec.probability else spec.classes[0]
         (inference / sample).parent.mkdir(parents=True, exist_ok=True)
         sample_df.to_csv(inference / sample, index=False)
-        shutil.copytree(inference, training, dirs_exist_ok=True)
+        def link_or_copy(src, dst):
+            try:
+                os.link(src, dst)
+            except OSError:
+                shutil.copyfile(src, dst)
+        shutil.copytree(inference, training, dirs_exist_ok=True, copy_function=link_or_copy)
         manifest = InputManifest(1, sample, splits)
         atomic_write_json(training / "input_manifest.json", manifest.payload())
         atomic_write_json(inference / "input_manifest.json", manifest.payload(inference=True))

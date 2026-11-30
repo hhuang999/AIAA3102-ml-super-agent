@@ -149,13 +149,8 @@ class Operations:
                 return self.controller.ops._new_node(dispatch.id, "draft", parent, proposal.hypothesis,
                                                      path.read_text(encoding="utf8"))
             if proposal.source == "recipe":
-                from pathlib import Path
-
-                facts = ctx.flags["task_facts"]
-                recipe = {key: facts[key] for key in ("input_manifest", "classes", "submission_columns", "probability")}
-                recipe["seed"] = ctx.cfg["run"]["seed"]
-                template = Path(__file__).with_name("tabular_recipe.py").read_text(encoding="utf8")
-                code = template.replace("\nTASK = None\n", f"\nTASK = {recipe!r}\n", 1)
+                from .catalog import render_recipe
+                code = render_recipe(ctx.flags["task_facts"], ctx.cfg["run"]["seed"], "tabular")
                 return self.controller.ops._new_node(dispatch.id, "draft", parent, proposal.hypothesis, code)
             if proposal.action == "promote":
                 node = self.controller.ops._new_node(dispatch.id, "promote", parent, parent.plan, parent.code)

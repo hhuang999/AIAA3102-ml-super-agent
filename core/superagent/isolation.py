@@ -53,6 +53,8 @@ class Bubblewrap:
                 if not p.exists():
                     continue
                 resolved = p.resolve()
+                if any(p.is_relative_to(r) and resolved.is_relative_to(r) for r in roots):
+                    continue
                 if p.is_symlink():
                     if not any(resolved.is_relative_to(r) for r in roots):
                         self.runtime.extend(("--ro-bind", str(resolved), str(resolved)))
@@ -92,12 +94,14 @@ class Bubblewrap:
                 "assert pathlib.Path('data/input_manifest.json').is_file()\n"
                 "assert not pathlib.Path(sys.argv[1]).exists()\n"
                 "assert not any('DEEPSEEK' in k.upper() for k in os.environ)\n"
-                "pathlib.Path('out/ready').touch()\n",
+                + ("import torch\nassert torch.cuda.is_available()\n"
+                   "assert torch.ones(1, device='cuda').cpu().item() == 1\n" if self.num_gpus else "")
+                + "pathlib.Path('out/ready').touch()\n",
                 encoding="utf-8",
             )
             try:
-                command, env = self.command(job, ["check.py", str(forbidden)], {}, inference=True)
-                result = subprocess.run(command, env=env, capture_output=True, timeout=10, text=True)
+                command, env = self.command(job, ["check.py", str(forbidden)], os.environ, inference=True)
+                result = subprocess.run(command, env=env, capture_output=True, timeout=45 if self.num_gpus else 10, text=True)
                 if result.returncode or not (job / "out/ready").exists():
                     raise ValueError(result.stderr.strip() or "sandbox input/output preflight failed")
             except (OSError, ValueError, subprocess.TimeoutExpired) as exc:

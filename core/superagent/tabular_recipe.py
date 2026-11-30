@@ -33,6 +33,24 @@ def matrix(table, numeric, categorical):
     return result
 
 
+def features(table, data, state):
+    modality = TASK.get("modality", "tabular")
+    binding = TASK["input_manifest"]["splits"]["train"]
+    if modality == "image":
+        from PIL import Image
+        column = binding["file_features"][0]
+        rows = []
+        for name in table[column]:
+            with Image.open(data / name) as image:
+                rows.append(np.asarray(image.convert("RGB").resize((16, 16)), dtype=np.float32).ravel() / 255)
+        return np.stack(rows)
+    if modality == "text":
+        from sklearn.feature_extraction.text import HashingVectorizer
+        vectorizer = HashingVectorizer(n_features=2**16, analyzer="char", ngram_range=(2, 4))
+        return vectorizer.transform(table[list(binding["features"])].agg(" ".join, axis=1))
+    return matrix(table, state["numeric"], state["categorical"])
+
+
 def predict_only(model_dir, data, output):
     state = joblib.load(model_dir / "pipeline.joblib")
     model = state["pipeline"]
@@ -40,19 +58,24 @@ def predict_only(model_dir, data, output):
     output.mkdir(parents=True, exist_ok=True)
     for split, destination in (("validation", "val_predictions.csv"), ("test", "predictions.csv")):
         table = read_split(data, split)
-        inputs = matrix(table, state["numeric"], state["categorical"])
+        inputs = features(table, data, state)
         key = TASK["input_manifest"]["splits"][split]["id"]
         rows = pd.DataFrame({columns[0]: table[key]})
+        raw = model.predict_proba(inputs)
+        indices = {label: i for i, label in enumerate(model.classes_)}
+        scores = rows.copy()
+        for label in TASK["classes"]:
+            scores[label] = raw[:, indices[label]] if label in indices else 0.0
         if TASK["probability"]:
-            raw = model.predict_proba(inputs)
-            indices = {label: i for i, label in enumerate(model.classes_)}
-            for label in TASK["classes"]:
-                rows[label] = raw[:, indices[label]] if label in indices else 0.0
+            rows = scores
         else:
             rows[columns[1]] = model.predict(inputs)
         if split == "test":
             sample = pd.read_csv(data / TASK["input_manifest"]["sample"], dtype=str, keep_default_na=False)
             rows = rows.set_index(columns[0]).loc[sample[columns[0]]].reset_index()
+            scores = scores.set_index(columns[0]).loc[sample[columns[0]]].reset_index()
+        if not TASK["probability"]:
+            scores.to_csv(output / ("test_probabilities.csv" if split == "test" else "val_probabilities.csv"), index=False)
         rows.to_csv(output / destination, index=False)
 
 
@@ -75,13 +98,15 @@ def fit(data=Path("data"), output=Path("out")):
             SimpleImputer(strategy="constant", fill_value="__missing__", keep_empty_features=True),
             OneHotEncoder(handle_unknown="ignore"),
         ), categorical))
-    model = make_pipeline(ColumnTransformer(transforms), LogisticRegression(max_iter=2000, C=1, random_state=TASK["seed"]))
-    model.fit(matrix(training, numeric, categorical), training[binding["label"]])
+    linear = LogisticRegression(max_iter=2000, C=1, random_state=TASK["seed"])
+    model = make_pipeline(ColumnTransformer(transforms), linear) if TASK.get("modality", "tabular") == "tabular" else linear
+    inputs = features(training, data, {"numeric": numeric, "categorical": categorical})
+    model.fit(inputs, training[binding["label"]])
     model_dir = output / "model"
     model_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump({"pipeline": model, "numeric": numeric, "categorical": categorical}, model_dir / "pipeline.joblib")
     (model_dir / "inference.json").write_text(
-        json.dumps({"version": 1, "weight_files": ["pipeline.joblib"], "recipe_id": "tab_linear@1"}), encoding="utf-8",
+        json.dumps({"version": 1, "weight_files": ["pipeline.joblib"], "recipe_id": {"tabular": "tab_linear@1", "image": "image_linear@1", "text": "text_linear@1"}[TASK.get("modality", "tabular")]}), encoding="utf-8",
     )
     predict_only(model_dir, data, output)
 

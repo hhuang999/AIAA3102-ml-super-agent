@@ -4,6 +4,7 @@ import csv
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 
 
@@ -19,6 +20,29 @@ def read_json(path):
     def invalid(value):
         raise ValueError(f'Nonfinite JSON value: {value}')
     return json.loads(Path(path).read_text(encoding='utf-8-sig'), parse_constant=invalid)
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def job_lock(path):
+    """Nonblocking, process-scoped exclusion. The kernel releases the lock after a crash."""
+    with Path(path).open("a+b") as stream:
+        if os.name == "nt":
+            import msvcrt
+            stream.seek(0)
+            try:
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                raise ValueError("Another writer is active for this run") from exc
+        else:
+            import fcntl
+            try:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise ValueError("Another writer is active for this run") from exc
+        yield stream
 
 
 def write_json(path, data):
@@ -65,10 +89,46 @@ def finite_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+def class_label(value, classes):
+    # Old integer specs accepted 1.0 as 1. String domains keep exact spellings.
+    if str(value) in {str(c) for c in classes}:
+        return str(value)
+    if all(type(c) is int for c in classes):
+        try:
+            number = float(value)
+            if number.is_integer() and int(number) in classes:
+                return str(int(number))
+        except (ValueError, TypeError, OverflowError):
+            pass
+    raise ValueError(f'Predicted class {value!r} is outside the declared class domain')
+
+
+def valid_score(value, metric):
+    return finite_number(value) and value >= 0 and (metric == 'log_loss' or value <= 1)
+
+
+def evaluate_rows(predictions, labels, classes, metric):
+    if metric == 'log_loss':
+        index = {str(c): i for i, c in enumerate(classes)}
+        return -sum(math.log(max(1e-15, predictions[i][index[y]])) for i, y in labels.items()) / len(labels)
+    correct = sum(predictions[i] == y for i, y in labels.items())
+    if metric == 'accuracy':
+        return correct / len(labels)
+    if metric == 'macro_f1':
+        scores = []
+        for label in map(str, classes):
+            true_pos = sum(predictions[i] == y == label for i, y in labels.items())
+            denominator = sum(y == label for y in labels.values()) + sum(y == label for y in predictions.values())
+            scores.append(2 * true_pos / denominator if denominator else 0.0)
+        return sum(scores) / len(scores)
+    raise ValueError(f'Unknown classification metric: {metric}')
+
+
 def validate_predictions(path, sample_path, target, classes):
     columns, rows = read_csv(path)
     sample_columns, sample = read_csv(sample_path)
-    if columns != ['id', target] or columns != sample_columns:
+    probability = sample_columns == ['id', *map(str, classes)]
+    if columns != sample_columns or not (probability or columns == ['id', target]):
         raise ValueError('Prediction columns/order differ from prediction template')
     ids = [r['id'] for r in rows]
     expected = [r['id'] for r in sample]
@@ -78,11 +138,11 @@ def validate_predictions(path, sample_path, target, classes):
         raise ValueError('Prediction IDs do not exactly cover final inputs')
     result = {}
     for row in rows:
-        try:
-            value = float(row[target])
-        except (ValueError, TypeError):
-            raise ValueError('Predicted class is not numeric') from None
-        if not math.isfinite(value) or not value.is_integer() or int(value) not in classes:
-            raise ValueError('Predictions must be finite declared class labels, not probabilities')
-        result[row['id']] = int(value)
+        if probability:
+            values = tuple(float(row[c]) for c in sample_columns[1:])
+            if any(not math.isfinite(x) or not 0 <= x <= 1 for x in values) or abs(sum(values) - 1) > 1e-5:
+                raise ValueError('Invalid probability row')
+            result[row['id']] = values
+        else:
+            result[row['id']] = class_label(row[target], classes)
     return result

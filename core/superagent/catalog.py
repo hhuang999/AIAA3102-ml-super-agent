@@ -93,6 +93,66 @@ def select_entries(
     return shown, missing
 
 
+def course_entries(ctx):
+    """Select installed methods, upgrade old forward-only receipts offline, mount verified snapshots."""
+    import subprocess
+    from .utils import atomic_write_json
+
+    directory = Path(ctx.cfg["pretrained"]["local_dir"])
+    manifest = load_manifest(directory) or {}
+    admitted, events = [], {}
+    for entry in ctx.catalog_entries:
+        ident = entry["id"]
+        try:
+            libraries = entry.get("library", "").split(" / ")
+            if not any(_installed(lib) for lib in libraries) or not all(_installed(lib) for lib in entry.get("requires", ())):
+                raise ValueError("missing library")
+            if entry.get("pretrained"):
+                record = manifest.get(ident, {})
+                if not entry.get("weight_hashes") or not entry.get("snapshot"):
+                    raise ValueError("missing pinned offline weights")
+                # Cache warming before the run already runs this probe in the server interpreter.
+                # Older manifests record forward-only, so qualify at most two backbones online in this run.
+                if not record.get("fit_reload_ok"):
+                    if sum(v.get("probed", False) for v in events.values()) >= 2:
+                        raise ValueError("uncertified legacy cache; probe limit for this startup reached")
+                    events[ident] = {"probed": True}
+                    timeout = min(90, ctx.time_left() - ctx.reserve - 2)
+                    if timeout < 2:
+                        raise ValueError("no time for offline probe")
+                    library = "timm" if libraries[0] == "timm" else "embedding" if libraries[0] == "sentence-transformers" else "transformers"
+                    probe = subprocess.run([sys.executable, str(Path(__file__).with_name("capability.py")),
+                        entry["hub_id"], entry["snapshot"], library], capture_output=True, text=True,
+                        timeout=timeout, env={**os.environ, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"})
+                    if probe.returncode or not json.loads(probe.stdout.strip().splitlines()[-1]).get("fit_reload_ok"):
+                        raise ValueError("offline train/save/reload probe failed")
+                item = MethodMatch(ident, "1", entry["modality"], "", "", True, "", 0, None, entry)
+                mounts = stage_method_assets([item], ctx.paths.root / "method_assets", directory)
+                ctx.executor.isolation.assets.update(mounts)
+            events.setdefault(ident, {}).update(ready=True)
+            admitted.append(entry)
+        except (OSError, ValueError, IndexError, subprocess.TimeoutExpired) as exc:
+            events.setdefault(ident, {}).update(ready=False, reason=str(exc))
+    atomic_write_json(ctx.paths.logs / "method_readiness.json", events)
+    return admitted
+
+
+def _installed(package):
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        version(package)
+        return True
+    except PackageNotFoundError:
+        return False
+
+
+def render_recipe(facts, seed, modality):
+    recipe = {key: facts[key] for key in ("input_manifest", "classes", "submission_columns", "probability")}
+    recipe.update(seed=seed, modality=modality)
+    template = Path(__file__).with_name("tabular_recipe.py").read_text(encoding="utf-8")
+    return template.replace("\nTASK = None\n", f"\nTASK = {recipe!r}\n", 1)
+
+
 def render_entry(e: Mapping[str, Any]) -> str:
     lines = [f"### {e.get('title', e.get('id'))}"]
     lines.append(f"- Usage: {e.get('usage')}" + (" (pretrained weights)" if e.get("pretrained") else ""))

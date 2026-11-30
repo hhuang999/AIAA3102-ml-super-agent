@@ -8,6 +8,7 @@ huggingface_hub>=0.24   # fetch_models (pretrained weights download)
 sentence-transformers>=3.0  # experience-store embeddings (Qwen3-Embedding)
 
 # --- Libraries available to generated solution scripts ---
+joblib>=1.2
 scikit-learn>=1.4
 scipy>=1.11
 lightgbm>=4.3

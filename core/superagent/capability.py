@@ -48,8 +48,22 @@ def verify(hub_id, snapshot, library):
             )
     if not output.numel() or not torch.isfinite(output).all():
         raise ValueError("non-finite or empty forward output")
+    # Fit and reload a downstream prediction head on the actual frozen representation.
+    import io
+    features = output.detach().reshape(1, -1).float().cpu().clone()
+    head = torch.nn.Linear(features.shape[1], 2)
+    optimizer = torch.optim.SGD(head.parameters(), lr=0.001)
+    torch.nn.functional.cross_entropy(head(features), torch.tensor([1])).backward()
+    optimizer.step()
+    saved = io.BytesIO()
+    torch.save(head.state_dict(), saved)
+    saved.seek(0)
+    replay = torch.nn.Linear(features.shape[1], 2)
+    replay.load_state_dict(torch.load(saved, map_location="cpu", weights_only=True))
+    if not torch.allclose(head(features), replay(features)):
+        raise ValueError("offline classifier reload changed prediction")
     return dict(
-        state="forward_ok",
+        fit_reload_ok=True, state="forward_ok",
         runner=sys.executable,
         snapshot=str(root),
         revision=root.name,

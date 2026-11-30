@@ -1,0 +1,2 @@
+# Course server environment (same dependency list as the Core installation).
+-r core/requirements.txt

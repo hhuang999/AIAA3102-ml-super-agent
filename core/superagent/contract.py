@@ -74,9 +74,14 @@ class TaskSpec:
     probability: bool
     inference_inputs: tuple[str, ...] = ()
 
+    course: bool = False
+    modality: str | None = None
+    split_kind: str = "random"
+    validation_blocks: list | None = None
+
     @property
     def maximize(self):
-        return self.metric == "accuracy"
+        return self.metric != "log_loss"
 
     def predictions(self, path, ids, *, ordered):
         f = frame(path)
@@ -110,16 +115,22 @@ class TaskSpec:
         val = self.predictions(
             output / "val_predictions.csv", self.truth.index, ordered=False
         )
-        truth = self.truth.to_numpy()
-        if self.metric == "accuracy":
-            labels = (
-                np.asarray(self.classes)[val.argmax(1)] if self.probability else val
-            )
-            return float(np.mean(labels == truth))
-        indices = pd.Index(self.classes).get_indexer(truth)
-        return float(
-            -np.log(np.clip(val[np.arange(len(indices)), indices], 1e-15, 1)).mean()
-        )
+        return self.score_values(self.truth, val)
+
+    def score_values(self, truth, values):
+        """Score aligned arrays in the task's declared class order."""
+        truth = np.asarray(truth, dtype=str)
+        values = np.asarray(values)
+        if self.metric == "log_loss":
+            indices = pd.Index(self.classes).get_indexer(truth)
+            if values.ndim != 2 or values.shape != (len(truth), len(self.classes)) or (indices < 0).any():
+                raise ValueError("log_loss requires aligned probabilities in declared class order")
+            return float(-np.log(np.clip(values[np.arange(len(indices)), indices], 1e-15, 1)).mean())
+        labels = np.asarray(self.classes)[values.argmax(1)] if values.ndim == 2 else values.astype(str)
+        if self.metric == "macro_f1":
+            from sklearn.metrics import f1_score
+            return float(f1_score(truth, labels, labels=self.classes, average="macro", zero_division=0))
+        return float(np.mean(truth == labels))
 
 
 def load_spec(task: Path, prepared: Path):
@@ -128,8 +139,8 @@ def load_spec(task: Path, prepared: Path):
         return None
     try:
         spec = yaml.safe_load(config.read_text(encoding="utf-8"))
-        if spec["version"] != 1 or spec["metric"] not in ("accuracy", "log_loss"):
-            raise ValueError("expected version 1 and accuracy or log_loss")
+        if spec["version"] != 1 or spec["metric"] not in ("accuracy", "macro_f1", "log_loss"):
+            raise ValueError("expected version 1 and accuracy, macro_f1 or log_loss")
         if not isinstance(spec["classes"], list) or any(
             not isinstance(v, (int, str)) for v in spec["classes"]
         ):
@@ -199,6 +210,18 @@ def load_spec(task: Path, prepared: Path):
         sig = hashlib.sha256(
             (prompt + labels.to_json() + json.dumps(ids)).encode()
         ).hexdigest()
-        return TaskSpec(spec["metric"], classes, cols, labels, ids, prompt, sig, prob, tuple(inputs))
+        kind = spec.get("split_kind", "random")
+        if kind not in ("random", "group", "time"):
+            raise ValueError("unknown split_kind")
+        blocks = spec.get("validation_blocks")
+        if blocks is not None:
+            if (not isinstance(blocks, list) or len(blocks) != 2
+                    or not all(isinstance(part, list) and part for part in blocks)
+                    or sorted(blocks[0] + blocks[1]) != sorted(labels.index)):
+                raise ValueError("validation_blocks must partition the validation IDs")
+        elif kind != "random":
+            blocks = []
+        return TaskSpec(spec["metric"], classes, cols, labels, ids, prompt, sig, prob, tuple(inputs),
+                        course=spec.get("course_contract") is True, modality=spec.get("modality"), split_kind=kind, validation_blocks=blocks)
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
         raise InvalidInputError(f"{config}: {exc}") from exc
