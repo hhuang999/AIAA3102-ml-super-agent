@@ -17,6 +17,81 @@ def _slow_final(*args, **kwargs):
     time.sleep(60)
 
 
+def test_cached_gpu_method_shares_first_wave_and_reaches_codegen(tmp_path, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    from superagent import course_baseline
+    from superagent.search import SearchController, StepRecord, Task
+
+    ctx = make_ctx(tmp_path, cfg_over={"resources__parallel": 2, "resources__num_gpus": 2,
+                                       "execution__draft_launch_stagger_seconds": 0,
+                                       "codegen__staged_drafting": False})
+    ctx.control = AdaptiveController(ctx)
+    ctx.task_spec = SimpleNamespace(columns=["id", "label"], classes=["0", "1"])
+    ctx.modalities = ["text"]
+    ctx.flags["course_draft_recipes"] = ("baseline", "paired_text_difference")
+    ctx.catalog_entries = [
+        {"id": name, "title": name, "usage": usage, "modality": mod, "pretrained": True, "snapshot": path}
+        for name, usage, mod, path in (("missing", "finetune", "text", None),
+                                       ("image_only", "finetune", "image", "/vision"),
+                                       ("encoder", "finetune", "text", "/encoder"),
+                                       ("other_encoder", "finetune", "text", "/other"),
+                                       ("embeddings", "frozen_features", "text", "/embeddings"))
+    ]
+    (ctx.task_dir / "baseline.py").write_bytes(Path(course_baseline.__file__).read_bytes())
+    controller = SearchController(ctx)
+    users = []
+    def generate(role, system, user, node_id):
+        users.append(user)
+        return SimpleNamespace(extracted=SimpleNamespace(plan="test", code="pass"), last_reply="")
+    monkeypatch.setattr(controller.ops.codegen, "full_script", generate)
+    monkeypatch.setattr(controller, "_prerun", lambda *_: None)
+    controller._startup()
+    assert len(users) == 1
+    instruction = users[0].split("The assigned model hypothesis is: ")[1]
+    assert "finetune approach" in instruction and "- encoder " in instruction and "- other_encoder " in instruction
+    assert "- image_only " not in instruction and "- missing " not in instruction
+    assert ctx.flags["course_drafts_claimed"] == {"baseline"}
+    assert not ctx.flags["initial_course_drafts"]
+    assert len(ctx.flags["tried_model_hypotheses"]) == 1
+    assert len(ctx.flags["course_model_hypotheses"]) == 2
+    # Drive the subsequent exploration turn through the real draft-generation prompt as well.
+    for node in ctx.tree.root.children:
+        node.score, node.failed = .7, False
+        ctx.tree.append(node)
+        ctx.tree.register_ok(node)
+    ctx.control.turn = ctx.cfg["control"]["adaptive"]["explore_every"] - 1
+    def generate_next(rec, parent, dispatched):
+        rec.new_node = controller.ops.generate(dispatched.action, parent).node
+        return rec.new_node
+    monkeypatch.setattr(controller, "_step", generate_next)
+    controller._adaptive_step(Task("search"), StepRecord())
+    assert len(users) == 2 and "frozen_features approach" in users[1]
+    assert len(ctx.flags["tried_model_hypotheses"]) == 2
+    assert ctx._local.selected_hypothesis is None
+
+
+@pytest.mark.parametrize("higher", [True, False])
+def test_exploitation_funds_feasible_refinement_with_observed_gain_range(tmp_path, higher):
+    sign = 1 if higher else -1
+    ctx = make_ctx(tmp_path, higher=higher, cfg_over={"search__max_drafts": 2, "resources__parallel": 1,
+                                                      "plateau__enabled": False})
+    ctrl = AdaptiveController(ctx)
+    strong = mk(ctx.tree, "draft", ctx.tree.root, score=sign * .80)
+    weak = mk(ctx.tree, "draft", ctx.tree.root, score=sign * .70)
+    for score in (.801, .802):
+        child = mk(ctx.tree, "refine", strong, score=sign * score, parent_gain=score-.80, dead_end=True)
+    ctx.tree.best = child
+    offer, observed = ctrl.choose(build_state(ctx), reserve=False)
+    assert offer.action == "refine" and offer.parent is strong
+    assert observed["largest_observed_edit_gain"] == pytest.approx(.002)
+    # With no evidence of the scale of achievable gains the unexplored parent still gets a turn.
+    for node in strong.children:
+        node.parent_gain = None
+    offer, _ = ctrl.choose(build_state(ctx), reserve=False)
+    assert offer.parent is weak
+
+
 def test_plateau_closes_admission_but_leaves_current_workers_running(tmp_path):
     ctx = make_ctx(tmp_path, cfg_over={"control__adaptive__patience_fraction": .25,
                                        "control__cost_cap__limit": 20.0, "resources__parallel": 2})

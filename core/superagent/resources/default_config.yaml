@@ -234,7 +234,7 @@ ensemble:
   max_candidates: 6
 
 final:                             # The primary result in final/.
-  crossfit_course_vote: true       # Course labels: rerank all verified trials on each fit fold before testing the top-three vote.
+  crossfit_course_vote: true       # Course labels: refit ranks and the incumbent's two voting peers on each fit half.
   enabled: true
   allow_ensemble: true             # An ensemble may be the primary result when validation favours it.
   min_validation_rows: 50          # Fewest shared validation samples needed to compare ensembles.

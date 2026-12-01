@@ -199,6 +199,24 @@ def assign_draft_hypotheses(
     return [generic[i % len(generic)] for i in range(n)]
 
 
+def cached_model_hypotheses(entries, modalities):
+    """Offer one fine-tuning and one frozen-feature experiment from verified local snapshots."""
+    available = [e for e in entries if e.get("modality") in modalities and e.get("snapshot") and e.get("pretrained")]
+    hypotheses = []
+    for usage in ("finetune", "frozen_features"):
+        options = [f"- {e['id']} ({e['title']}). {e.get('when_to_use', '').strip()}"
+                   for e in available if e.get("usage") == usage]
+        if options:
+            hypotheses.append(
+                f"Test the {usage} approach with one verified local model. Choose among these options "
+                "using the input language, structure, size, metric and available training time.\n"
+                + "\n".join(options)
+                + "\nUse training-only evidence to choose training duration. Package fitted preprocessing "
+                "and the exact inference weights for offline reloading."
+            )
+    return hypotheses
+
+
 def build_catalog(mode: str, local_dir: str | Path, modalities: Sequence[str], path: str | Path = CATALOG_PATH) -> CatalogState:
     entries = load_catalog(path)
     manifest = load_manifest(local_dir) if mode == "catalog" else None

@@ -64,11 +64,31 @@ def test_insufficient_training_variation_preserves_only_the_baseline(tmp_path, f
     assert course_draft_recipes(ctx) == ("baseline",)
 
 
+@pytest.mark.parametrize("available", [False, True])
+def test_native_categorical_draft_requires_categorical_signal_and_dependency(tmp_path, monkeypatch, available):
+    ctx = context_with_table(tmp_path, pd.DataFrame({"amount": range(100), "town": ["east", "west"] * 50}))
+    monkeypatch.setattr("superagent.operators.find_spec", lambda name: object() if available else None)
+    recipes = course_draft_recipes(ctx)
+    assert recipes == (("baseline", "categorical_tree_blend", "histogram_boosting") if available
+                       else ("baseline", "histogram_boosting"))
+
+
 @pytest.mark.parametrize(("field_count", "class_count", "has_challenger"), [(2, 2, True), (1, 2, False), (2, 3, False)])
 def test_paired_challenger_uses_shape_not_task_names(tmp_path, field_count, class_count, has_challenger):
     frame = pd.DataFrame({f"field{j}": [f"quick note {i}" for i in range(80)] for j in range(field_count)})
     ctx = context_with_table(tmp_path, frame, [str(i) for i in range(class_count)])
     assert ("paired_text_difference" in course_draft_recipes(ctx)) == has_challenger
+
+
+def test_item_offsets_follow_comparison_direction_and_preserve_cold_start():
+    from superagent.course_challengers import PairedTextDifference
+
+    model = PairedTextDifference()
+    frame = pd.DataFrame({"a": ["first text", "second text"] * 12, "b": ["second text", "first text"] * 12})
+    model.fit(frame, pd.Series(["won", "lost"] * 12))
+    assert model.item_offsets["first text"] > 0 > model.item_offsets["second text"]
+    cold = pd.DataFrame({"a": ["new writing", "another phrase"], "b": ["different story", "also new"]})
+    assert list(model.predict(cold)) == list(model.classifier.predict(model._matrix(cold)))
 
 
 def test_recoverable_draft_signatures_include_actual_recipe_and_assigned_hypothesis(tmp_path, monkeypatch):
@@ -89,7 +109,7 @@ def test_recoverable_draft_signatures_include_actual_recipe_and_assigned_hypothe
     assert signatures[2] == signatures[4]
 
 
-@pytest.mark.parametrize("recipe", ["histogram_boosting", "paired_text_difference"])
+@pytest.mark.parametrize("recipe", ["histogram_boosting", "paired_text_difference", "categorical_tree_blend"])
 def test_challenger_script_reloads_without_training_or_repository(tmp_path, recipe):
     data = tmp_path / "data"
     data.mkdir()
@@ -98,8 +118,16 @@ def test_challenger_script_reloads_without_training_or_repository(tmp_path, reci
     b = ["plain phrase" if y == "high" else "bright message" for y in labels]
     features = {"left": a, "right": b} if recipe == "paired_text_difference" else {"value": range(100), "group": a}
     train = pd.DataFrame({"id": [f"row{i}" for i in range(100)], **features, "label": labels})
+    if recipe == "categorical_tree_blend":
+        pytest.importorskip("catboost")
+        train.loc[::3, "group"] = "third"
+        train.loc[::3, "label"] = "middle"
+        labels = train["label"].tolist()
+        train["sparse_group"] = ["x", ""] * 50
     train.to_csv(data / "train.csv", index=False)
     val = train.iloc[:10].drop(columns="label")
+    if recipe == "categorical_tree_blend":
+        val = val.assign(sparse_group="previously unseen")
     val.to_csv(data / "val_features.csv", index=False)
     val.to_csv(data / "test.csv", index=False)
     order = val["id"].iloc[::-1].tolist()

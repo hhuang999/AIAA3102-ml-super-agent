@@ -23,14 +23,19 @@ bash adapter/scripts/course_ui.sh --folder "$DATASET" --workspace "$RUNS" \
   --core-config core/configs/course_final_19cny.yaml --yes
 ```
 
-The course profile enforces a task-wide RMB 19 ceiling. It starts with a local classifier
-and can try histogram boosting on structured fields or a shared-vocabulary classifier
-for binary tasks with two text fields. The controller accounts for local and API-generated
-drafts separately. Core scores the candidates on the supplied validation IDs and checks
-that their saved weights reproduce the predictions. For course label submissions, each
-validation half ranks the trials used to predict the other half. A fixed top-three vote
-must beat the single model on those pooled predictions and on the retained models'
-full validation predictions. Each run collects its frozen model under
+The course profile enforces a task-wide RMB 19 ceiling. For structured data it can try
+histogram boosting and, when categorical features and CatBoost are available, an
+equal average of CatBoost and ExtraTrees probabilities. For binary comparisons of two
+text fields it can learn signed lexical features and training-only adjustments for
+recurring items. A GPU run with verified, modality-matched cached models can reserve
+a parallel draft for a pretrained approach. The agent chooses a backbone using the task
+description, training data and available resources.
+
+Core scores candidates on the supplied validation IDs and verifies saved-model inference.
+For hard-label course submissions each validation half ranks candidates and picks two
+peers for its highest-ranked model. Their majority vote must improve over the single-model
+rule by more than a paired standard error plus the configured margin on the opposite halves
+and clear the margin on full validation with retained weights. Each run collects its frozen model under
 `run/delivery/`. See the [course adapter instructions](adapter/README.md#interactive-page)
 for package inference and the paid smoke check.
 

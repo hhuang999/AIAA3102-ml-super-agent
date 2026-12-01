@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -48,8 +49,10 @@ def course_draft_recipes(ctx: RunContext) -> tuple[str, ...]:
                                          usecols=lambda c: c != columns[0])
                     labels = sample.pop(columns[1])
                     if labels.nunique() > 1 and sample.nunique().gt(1).any():
-                        _, _, text = feature_columns(sample)
+                        _, categorical, text = feature_columns(sample)
                         if not text:
+                            if any(sample[c].nunique() > 1 for c in categorical) and find_spec("catboost") is not None:
+                                recipes.append("categorical_tree_blend")
                             recipes.append("histogram_boosting")
                         elif len(text) == len(sample.columns) == 2 and len(ctx.task_spec.classes) == 2:
                             recipes.append("paired_text_difference")
@@ -267,8 +270,9 @@ class Operators:
             from .course_challengers import standalone_source
 
             plans = {"baseline": "Fit character TF-IDF and logistic regression, or ExtraTrees on structured fields.",
+                     "categorical_tree_blend": "Average native CatBoost and one-hot ExtraTrees class probabilities.",
                      "histogram_boosting": "Test histogram gradient boosting with native categorical splits.",
-                     "paired_text_difference": "Test a shared text vocabulary and learn from signed field differences."}
+                     "paired_text_difference": "Fit signed text differences and training-only residual offsets for recurring items."}
             code = baseline.read_text(encoding="utf-8")
             if not is_course_baseline(code):
                 raise ValueError("The supplied course baseline changed after recipe selection")

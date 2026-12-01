@@ -1,6 +1,6 @@
 """The primary result in ``final/``: the single best solution or a validated ensemble of top solutions.
 
-Course hard-label tasks cross-fit a fixed top-three vote over all verified trials.
+Course hard-label tasks cross-fit the ranking and selection of complementary voting members.
 On other tasks, an ensemble becomes the primary result only when all of the following hold:
 - the task metric could be identified from the solutions' validation files (see ``metrics``);
 - the solutions share enough validation samples with the best solution;
@@ -21,6 +21,7 @@ import shutil
 import tempfile
 import time
 from dataclasses import dataclass, replace
+from itertools import combinations
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -595,7 +596,7 @@ def build_final(output_dir: Path, cands: Sequence[Candidate], higher_is_better: 
 
 
 def _course_label_vote(cands, pool, spec, cfg, info):
-    """Cross-fit the entire top-three selection rule using task-owned validation labels."""
+    """Compare a bounded three-member vote with the best verified single candidate."""
     single = [(cands[0], 1.0)]
     if not cfg["allow_ensemble"] or len(cands) < 3 or len(spec.truth) < cfg["min_validation_rows"]:
         info["reason"] = "three retained models and sufficient validation rows are required for the course vote"
@@ -606,21 +607,64 @@ def _course_label_vote(cands, pool, spec, cfg, info):
         return spec.predictions(paths[node_id], spec.truth.index, ordered=False)
 
     metrics = crossfit_course_vote(spec, [(node, branch) for node, branch, _ in pool.members],
-                                   pool.per_branch, [c.node_id for c in cands[:3]], labels)
-    gain = cfg["min_gain"]
-    accepted = (metrics["oof_top3_score"] > metrics["oof_single_score"] + gain and
-                metrics["top3_full_score"] > metrics["single_full_score"] + gain)
-    metrics["score"] = metrics["top3_full_score"] if accepted else metrics["single_full_score"]
+                                   pool.per_branch, [c.node_id for c in cands], labels, min_gain=cfg["min_gain"])
+    accepted = accept_course_vote(metrics, cfg["min_gain"])
+    metrics["score"] = metrics["vote_full_score"] if accepted else metrics["single_full_score"]
     info.update(metric=spec.metric, encoding="label", validation=metrics)
     if accepted:
-        info.update(kind="ensemble", method="top3", reason="fixed top-three vote improved both pooled out-of-fold and deployed validation scores")
-        return [(c, 1 / 3) for c in cands[:3]], info
-    info["reason"] = "fixed top-three vote did not improve both pooled out-of-fold and deployed validation scores"
+        selected = metrics["vote_members"]
+        method = "top3" if selected == [c.node_id for c in cands[:3]] else "complementary_vote"
+        info.update(kind="ensemble", method=method, reason="three-member vote improved full validation and cleared one paired standard error on cross-fitted predictions")
+        by_id = {c.node_id: c for c in cands}
+        return [(by_id[n], 1 / 3) for n in selected], info
+    info["reason"] = "three-member vote lacked sufficient cross-fitted or full validation gain"
     return single, info
 
 
-def crossfit_course_vote(spec, members, per_branch, deployed_ids, labels):
-    """Audit the fixed three-member decision rule on completed predictions in their arrival order."""
+def accept_course_vote(metrics, min_gain):
+    error = metrics["paired_standard_error"]
+    return (error is not None and metrics["vote_full_score"] - metrics["single_full_score"] > min_gain
+            and metrics["oof_vote_score"] - metrics["oof_single_score"] > min_gain + error)
+
+
+def _three_vote(a, b, c):
+    # The published combiner breaks a three-way tie in member order.
+    return np.where(b == c, b, a)
+
+
+def _fit_vote(spec, ranked, predictions):
+    """Anchor on the single winner and score each pair by its net corrections."""
+    winner = ranked[0]
+    best_score = -float("inf")
+    for b, c in combinations(ranked[1:], 2):
+        score = spec.score_validation(_three_vote(predictions[winner], predictions[b], predictions[c]))
+        if score > best_score:
+            best_score, selected = score, [winner, b, c]
+    return selected, best_score
+
+
+def _paired_standard_error(spec, single, vote):
+    """Sampling variation of the metric difference, conditional on these predictions."""
+    truth = spec.truth.to_numpy()
+    if spec.metric == "accuracy":
+        delta = (vote == truth).astype(float) - (single == truth)
+        return float(delta.std(ddof=1) / np.sqrt(len(truth)))
+    # Paired, label-stratified bootstrap keeps rare classes represented in
+    # balanced accuracy and F1. Only the two pooled held predictions are scored.
+    rng = np.random.default_rng(0)
+    groups = [np.flatnonzero(truth == label) for label in np.unique(truth)]
+    gains = []
+    for _ in range(128):
+        rows = np.concatenate([rng.choice(group, len(group)) for group in groups])
+        boot = replace(spec, truth=spec.truth.iloc[rows])
+        gains.append(boot.score_validation(vote[rows]) - boot.score_validation(single[rows]))
+    return float(np.std(gains, ddof=1))
+
+
+def crossfit_course_vote(spec, members, per_branch, deployed_ids, labels, *, min_gain=0.0):
+    """Refit shortlist ranks and peer choices on each fit half, score on the other half."""
+    if len(deployed_ids) < 3:
+        raise ValueError("at least three retained models are required for a course vote")
     rows = spec.truth.index
     halves = [rows.get_indexer(ids) for ids in stratified_halves(list(rows), spec.truth)]
     fold_specs = [replace(spec, truth=spec.truth.iloc[idx]) for idx in halves]
@@ -633,11 +677,8 @@ def crossfit_course_vote(spec, members, per_branch, deployed_ids, labels):
             score = fold_specs[h].score_validation(prediction[idx])
             rankings[h].append((score, node_id, branch))
 
-    oof_single, oof_vote = np.empty(len(rows), object), np.empty(len(rows), object)
+    oof_single, oof_top3, oof_vote = (np.empty(len(rows), object) for _ in range(3))
     audit = []
-
-    def vote(a, b, c):
-        return np.where(b == c, b, a)
 
     for h, ranking in enumerate(rankings):
         selected, branches = [], {}
@@ -646,24 +687,38 @@ def crossfit_course_vote(spec, members, per_branch, deployed_ids, labels):
             if branches.get(branch, 0) < per_branch:
                 selected.append(node_id)
                 branches[branch] = branches.get(branch, 0) + 1
-            if len(selected) == 3:
+            if len(selected) == len(deployed_ids):
                 break
         if len(selected) < 3:
             raise ValueError("too few branch-eligible models for a cross-fitted vote")
         held = halves[1 - h]
-        predictions = [labels(node_id)[held] for node_id in selected]
-        oof_single[held] = predictions[0]
-        oof_vote[held] = vote(*predictions)
-        audit.append({"fit_rows": len(halves[h]), "held_rows": len(held), "fit_members": selected})
+        predictions = {node: labels(node) for node in selected}
+        fit = {node: pred[halves[h]] for node, pred in predictions.items()}
+        trio, _ = _fit_vote(fold_specs[h], selected, fit)
+        oof_single[held] = predictions[selected[0]][held]
+        oof_top3[held] = _three_vote(*(predictions[node][held] for node in selected[:3]))
+        oof_vote[held] = _three_vote(*(predictions[node][held] for node in trio))
+        audit.append({"fit_rows": len(halves[h]), "held_rows": len(held), "fit_members": selected,
+                      "vote_members": trio})
 
     # Only the retained, reload-verified full-data winners can be published.
-    deployed = [labels(node_id) for node_id in deployed_ids]
-    best = spec.score_validation(deployed[0])
-    full = spec.score_validation(vote(*deployed))
+    deployed = {node: labels(node) for node in deployed_ids}
+    best = spec.score_validation(deployed[deployed_ids[0]])
+    full = spec.score_validation(_three_vote(*(deployed[node] for node in deployed_ids[:3])))
+    trio, vote_full = _fit_vote(spec, deployed_ids, deployed)
     base_oof, vote_oof = spec.score_validation(oof_single), spec.score_validation(oof_vote)
+    # Resampling F1 and balanced accuracy costs time reserved for publication.
+    # A vote that already lost either metric comparison cannot be deployed.
+    error = None
+    if spec.metric == "accuracy" or (vote_full - best > min_gain and vote_oof - base_oof > min_gain):
+        error = _paired_standard_error(spec, oof_single, oof_vote)
     return {
         "rows": len(rows), "single_full_score": best,
-        "top3_full_score": full, "oof_single_score": base_oof, "oof_top3_score": vote_oof,
+        "top3_full_score": full, "oof_single_score": base_oof, "oof_top3_score": spec.score_validation(oof_top3),
+        "vote_full_score": vote_full, "oof_vote_score": vote_oof, "vote_members": trio,
+        "paired_standard_error": error,
+        "oof_corrected": int(np.sum((oof_single != spec.truth.to_numpy()) & (oof_vote == spec.truth.to_numpy()))),
+        "oof_broken": int(np.sum((oof_single == spec.truth.to_numpy()) & (oof_vote != spec.truth.to_numpy()))),
         "folds": audit, "eligible_trials": len(members), "members_considered": deployed_ids,
     }
 

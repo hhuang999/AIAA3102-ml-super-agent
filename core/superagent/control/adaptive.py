@@ -55,12 +55,14 @@ class Offer:
     value: float
     fee: float = 0.0
     course_recipe: str | None = None
+    hypothesis: str | None = None
 
     def record(self):
         return dict(
             parent=self.parent.id,
             action=self.action,
             course_recipe=self.course_recipe,
+            hypothesis=self.hypothesis,
             reason=self.reason,
             parent_score=self.parent.score,
             parent_gain=self.parent.parent_gain,
@@ -478,7 +480,7 @@ class AdaptiveController(Controller):
             account and account["known_cost"] + account["risk_reserve"] >= ledger.limit
         )
 
-        def add(n, kind, reason, score, recipe=None):
+        def add(n, kind, reason, score, recipe=None, hypothesis=None):
             if (n.id, kind) in self.leases or (n.id, kind) in self.exhausted:
                 return
             free = kind == "promote" or recipe is not None
@@ -515,6 +517,7 @@ class AdaptiveController(Controller):
                 score * prob / (max(need, 1) * pressure),
                 fee,
                 recipe,
+                hypothesis,
             )
             (
                 offers
@@ -528,8 +531,12 @@ class AdaptiveController(Controller):
         if drafts < cfg["search"]["max_drafts"]:
             claimed = ctx.flags.get("course_drafts_claimed", set()) | ctx.flags.get("initial_course_drafts", set())
             recipe = next((r for r in ctx.flags.get("course_draft_recipes", ()) if r not in claimed), None)
-            reason = f"measure local {recipe} against completed candidates" if recipe else "test a different root approach"
-            add(root, "draft", reason, 0.7 / (1 + drafts), recipe)
+            hypothesis = next((h for h in ctx.flags.get("course_model_hypotheses", ())
+                               if h not in ctx.flags.get("tried_model_hypotheses", ())), None)
+            if recipe:
+                add(root, "draft", f"measure local {recipe} against completed candidates", 0.7 / (1 + drafts), recipe)
+            if hypothesis or not recipe:
+                add(root, "draft", "test a different root approach", 0.7 / (1 + drafts), hypothesis=hypothesis)
         if synthesis_conditions(tree, cfg, ctx.progress()):
             add(
                 root,
@@ -623,12 +630,25 @@ class AdaptiveController(Controller):
             for i in offers
             if i.action in ("draft", "retrospect", "borrow", "synthesis")
         ]
-        pool = (
-            exploration
-            if exploration and self.turn % self.policy["explore_every"] == 0
-            else offers
-        )
+        explore_now = self.turn % self.policy["explore_every"] == 0
+        pool = exploration if explore_now and exploration else offers
+        backbone = next((o for o in offers if o.hypothesis), None)
+        if backbone and state.nodes_ok and (explore_now or not ctx.flags.get("tried_model_hypotheses")):
+            pool = [backbone]
         choice = max(pool, key=lambda o: o.value)
+        reach = None
+        if choice.action == "refine" and tree.best is not None and not explore_now:
+            gains = [n.parent_gain for n in tree.nodes if n.ok and n.kind in ("refine", "borrow", "retrospect")
+                     and n.parent_gain is not None and n.parent_gain > 0]
+            if len(gains) >= max(2, state.parallel):
+                # When every observed successful edit was smaller than the gap, first try
+                # a feasible parent within that empirical range. Keep the exploration turns.
+                reach = max(gains)
+                if tree.direction.gain(tree.best.score, choice.parent.score) > reach:
+                    competitive = [o for o in offers if o.action == "refine"
+                                   and tree.direction.gain(tree.best.score, o.parent.score) <= reach]
+                    if competitive:
+                        choice = max(competitive, key=lambda o: o.value)
         if reserve:
             self.leases.add((choice.parent.id, choice.action))
             if choice.action == "synthesis":
@@ -637,6 +657,7 @@ class AdaptiveController(Controller):
                 choice.parent.pending_children += 1
         log = dict(
             available_seconds=remaining,
+            largest_observed_edit_gain=reach,
             selected=choice.record(),
             alternatives=[
                 o.record()

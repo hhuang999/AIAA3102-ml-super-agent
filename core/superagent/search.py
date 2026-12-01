@@ -149,6 +149,19 @@ class SearchController:
             # Let the first measured result guide the next action on one training
             # slot. Larger hosts can measure independent drafts together.
             n_drafts = min(n_drafts, int(ctx.cfg["resources"]["parallel"]))
+        backbones = []
+        paid_slots = int(s["max_drafts"]) - len(recipes)
+        if recipes and paid_slots > 0 and ctx.cfg["resources"]["num_gpus"] > 0:
+            from .catalog import cached_model_hypotheses
+
+            # Leave an open-ended root when there is room for more than one paid draft.
+            backbones = cached_model_hypotheses(ctx.catalog_entries, ctx.modalities)[:max(1, paid_slots - 1)]
+        initial_recipes = recipes[:n_drafts]
+        if backbones and len(initial_recipes) == n_drafts and n_drafts > 1 and getattr(ctx.control, "name", None) == "adaptive":
+            state = build_state(ctx)
+            need, _ = ctx.control.estimate("draft", state)
+            if need <= state.usable_secs:
+                initial_recipes = initial_recipes[:-1]
         with ctx.tree.lock:
             ctx.tree.search_start = time.monotonic()
         # Reserve the draft slots under the root first (cheap, no LLM call).
@@ -157,7 +170,7 @@ class SearchController:
             if ctx.stop_event.is_set() or not self._may_start():
                 break
             rec = StepRecord(selected=root, mode="initial")
-            recipe = recipes[index] if index < len(recipes) else None
+            recipe = initial_recipes[index] if index < len(initial_recipes) else None
             if recipes:
                 rec.details["course_draft"] = recipe or "generated"
             if getattr(ctx.control,"name",None)=="adaptive":
@@ -172,12 +185,14 @@ class SearchController:
             recs.append(rec)
 
         generated = [r for r in recs if r.details.get("course_draft", "generated") == "generated"]
+        ctx.flags["course_model_hypotheses"] = backbones
+        ctx.flags["tried_model_hypotheses"] = set(backbones[:len(generated)])
         if generated and (recipes or len(recs) > 1):
             from .catalog import assign_draft_hypotheses
-            hyps = assign_draft_hypotheses(ctx.catalog_entries, ctx.modalities, len(generated))
+            hyps = backbones or assign_draft_hypotheses(ctx.catalog_entries, ctx.modalities, len(generated))
             for rec_item, hyp in zip(generated, hyps):
                 rec_item.details["assigned_hypothesis"] = hyp
-        ctx.flags["initial_course_drafts"] = set(recipes[:len(recs)])
+        ctx.flags["initial_course_drafts"] = set(initial_recipes[:len(recs)])
 
         stagger = float(ctx.cfg["execution"]["draft_launch_stagger_seconds"])
         last_launch: float | None = None
@@ -233,13 +248,17 @@ class SearchController:
         self.ctx._local.generation_execution_reserve = rec.execution_estimate
         recipe = rec.details.get("course_draft")
         self.ctx._local.course_draft = recipe
+        node = None
         try:
-            return self._generate_initial_draft(rec)
+            node = self._generate_initial_draft(rec)
+            return node
         finally:
             self.ctx._local.generation_execution_reserve = 0.0
             self.ctx._local.course_draft = None
             with self.ctx.tree.lock:
                 self.ctx.flags["initial_course_drafts"].discard(recipe)
+                if node is None and rec.details.get("assigned_hypothesis"):
+                    self.ctx.flags["tried_model_hypotheses"].discard(rec.details["assigned_hypothesis"])
 
     def _generate_initial_draft(self, rec: StepRecord) -> Node | None:
         ctx = self.ctx
@@ -443,12 +462,18 @@ class SearchController:
         ctx._local.generation_execution_reserve = choice.execution if choice.action != "promote" else 0.0
         if choice.action == "draft" and ctx.flags.get("course_draft_recipes"):
             ctx._local.course_draft = choice.course_recipe or "generated"
+        if choice.hypothesis:
+            rec.details["assigned_hypothesis"] = choice.hypothesis
+            ctx._local.selected_hypothesis = choice.hypothesis
         try:
             return self._step(rec,n,dispatched=Dispatch(choice.action,choice.reason))
         finally:
             ctx._local.generation_execution_reserve = 0.0
             ctx._local.course_draft = None
+            ctx._local.selected_hypothesis = None
             with ctx.tree.lock:
+                if choice.hypothesis and rec.new_node is not None and not rec.details.get("review_deferred"):
+                    ctx.flags["tried_model_hypotheses"].add(choice.hypothesis)
                 ctrl.leases.discard((n.id,choice.action))
 
     def _synthesis_time_ok(self, scfg: dict[str, Any]) -> bool:
@@ -581,7 +606,8 @@ class SearchController:
                     with ctx.tree.lock:
                         if sign in ctx.control.scripts or any(
                             x.ok and x.rung==node.rung and code_signature(x.code)==sign[0] for x in ctx.tree.nodes[1:]):
-                            ctx.control.exhausted.add((parent.id,rec.action))
+                            if rec.action != "draft" or not rec.details.get("assigned_hypothesis"):
+                                ctx.control.exhausted.add((parent.id,rec.action))
                             rec.details["duplicate_script"]=True
                             raise Discarded()
                         shape=method_shape(node.code)

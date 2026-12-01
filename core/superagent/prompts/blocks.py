@@ -150,6 +150,8 @@ Directories:
 - Do not read or write outside these three directories.
 
 Common API pitfalls:
+- CatBoost needs every declared categorical column to contain strings or integers. Map missing categories to a string sentinel and apply the same column order and conversions at prediction.
+- For pickle or joblib artifacts, define custom estimator classes and transformer functions at module scope so a fresh predict-only process can resolve their names.
 - LightGBM early stopping is set with callbacks (lgb.early_stopping), not as a fit() argument.
 - XGBoost early_stopping_rounds is a constructor argument, not a fit() argument.
 - AdamW is imported from torch.optim.

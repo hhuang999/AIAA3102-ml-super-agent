@@ -117,6 +117,70 @@ def test_course_fold_ranking_obeys_branch_capacity_and_stable_ties():
     assert metrics["oof_single_score"] == metrics["oof_top3_score"] == 1
 
 
+def test_course_vote_deploys_complementary_lower_ranked_members(tmp_path):
+    from superagent.contract import TaskSpec
+    from superagent.final import ValidationPool
+
+    pos = np.arange(300)
+    truth = pd.Series(np.where(pos % 2, "1", "0"), index=[f"v{i}" for i in pos])
+    spec = TaskSpec("accuracy", ["0", "1"], ["id", "label"], truth, ["t"], "", "sig", False)
+    masks = [pos % 10 < 2] * 3 + [np.isin(pos % 10, [2, 3, 4]), np.isin(pos % 10, [5, 6, 7])]
+    cands, pool = [], []
+    for i, mask in enumerate(masks):
+        node = f"model{i}"
+        out = tmp_path / node
+        (out / "model").mkdir(parents=True)
+        (out / "model/weights").write_text("retained")
+        (out / "predictions.csv").write_text(f"id,label\nt,{int(i >= 3)}\n")
+        pred = truth.mask(mask, truth.map({"0": "1", "1": "0"}))
+        path = out / "val_predictions.csv"
+        pred.rename_axis("id").rename("label").to_csv(path)
+        cands.append(Candidate(i + 1, node, spec.score_validation(pred.to_numpy()), out))
+        pool.append((node, i, path))
+
+    info = build_final(tmp_path / "run", cands, True, CFG, spec=spec, validation_pool=ValidationPool(pool, 5))
+    assert info["method"] == "complementary_vote"
+    assert info["validation"]["top3_full_score"] == 0.8
+    assert info["validation"]["score"] == 1.0
+    assert [member["node_id"] for member in info["members"]] == ["model0", "model3", "model4"]
+    final = tmp_path / "run/final"
+    saved = (final / "predictions.csv").read_bytes()
+    assert pd.read_csv(final / "predictions.csv").label.tolist() == [1]
+    (final / "predictions.csv").unlink()
+    subprocess.run([sys.executable, str(final / "combine.py")], check=True)
+    assert saved == (final / "predictions.csv").read_bytes()
+
+
+def test_course_vote_one_correction_does_not_clear_paired_error():
+    from superagent.contract import TaskSpec
+    from superagent.final import _paired_standard_error, accept_course_vote
+
+    truth = pd.Series(["0", "1"] * 100)
+    spec = TaskSpec("accuracy", ["0", "1"], ["id", "label"], truth, [], "", "sig", False)
+    vote = truth.to_numpy(copy=True)
+    single = vote.copy()
+    single[0] = "1"
+    se = _paired_standard_error(spec, single, vote)
+    assert se == pytest.approx(1 / len(single))
+    assert not accept_course_vote({
+        "vote_full_score": 1, "single_full_score": 0.995,
+        "oof_vote_score": 1, "oof_single_score": 0.995, "paired_standard_error": se,
+    }, 0.0001)
+
+
+def test_tied_f1_vote_skips_bootstrap(monkeypatch):
+    from superagent import final
+    from superagent.contract import TaskSpec
+
+    truth = pd.Series(["0", "1"] * 40, index=[f"v{i}" for i in range(80)])
+    spec = TaskSpec("f1_macro", ["0", "1"], ["id", "label"], truth, [], "", "sig", False)
+    monkeypatch.setattr(final, "_paired_standard_error", lambda *_: pytest.fail("tied vote bootstrapped"))
+    ids = ["a", "b", "c"]
+    metrics = final.crossfit_course_vote(spec, list(zip(ids, range(3))), 1, ids, lambda _: truth.to_numpy())
+    assert metrics["paired_standard_error"] is None
+    assert not final.accept_course_vote(metrics, 0.0001)
+
+
 def test_course_fallback_preserves_incumbent_score_and_existing_publication(tmp_path):
     from superagent.contract import TaskSpec
     from superagent.final import ValidationPool
