@@ -211,8 +211,9 @@ def cached_model_hypotheses(entries, modalities):
                 f"Test the {usage} approach with one verified local model. Choose among these options "
                 "using the input language, structure, size, metric and available training time.\n"
                 + "\n".join(options)
-                + "\nUse training-only evidence to choose training duration. Package fitted preprocessing "
-                "and the exact inference weights for offline reloading."
+                + "\nUse training-only evidence to choose training duration. If you set the duration using an "
+                "internal holdout, consider refitting the fixed recipe on the full training split when the "
+                "time budget allows. Package fitted preprocessing and the exact inference weights for offline reloading."
             )
     return hypotheses
 

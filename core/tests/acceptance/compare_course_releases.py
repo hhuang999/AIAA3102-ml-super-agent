@@ -8,11 +8,66 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 import pandas as pd
 from sklearn.metrics import f1_score
 from sklearn.model_selection import StratifiedGroupKFold
+
+
+def replay_isolated(package, inputs, replay, log, *, hidden):
+    """Run the packaged predictor without mounting the host root or archived predictions."""
+    if replay.exists():
+        raise FileExistsError(replay)
+    runtime = [Path(p) for p in ("/usr", "/bin", "/lib", "/lib64", "/sbin") if Path(p).exists()]
+    for prefix in (Path(sys.base_prefix), Path(sys.prefix)):
+        if prefix in {Path("/"), Path.home()}:
+            raise ValueError("Replaying requires a dedicated Python environment")
+        if not any(prefix.is_relative_to(root) for root in runtime):
+            runtime.append(prefix)
+    cmd = ["bwrap", "--unshare-all", "--die-with-parent", "--cap-drop", "ALL",
+           "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--chdir", "/tmp"]
+    for root in runtime:
+        if root.is_symlink():
+            cmd.extend(["--symlink", os.readlink(root), str(root)])
+        else:
+            cmd.extend(["--ro-bind", str(root), str(root)])
+    for name in ("/etc/ld.so.cache", "/etc/localtime"):
+        if Path(name).is_file():
+            cmd.extend(["--ro-bind", name, name])
+
+    files = ["predict.py", "runtime"]
+    if (package / "final").is_dir():
+        files.extend(["final/source.json", "final/combine.py"])
+        source = json.loads((package / "final/source.json").read_text())
+        names = [m["dir"] for m in source["members"]]
+        if any(not name or name in {".", ".."} or Path(name).name != name for name in names):
+            raise ValueError("Invalid frozen member directory")
+        members = [f"final/members/{name}" for name in names]
+    else:
+        members = ["best"]
+    for member in members:
+        files.extend([f"{member}/solution.py", f"{member}/artifacts"])
+    for name in files:
+        cmd.extend(["--ro-bind", str(package / name), f"/package/{name}"])
+    for name in ("test.csv", "val_features.csv", "sample_predictions.csv"):
+        cmd.extend(["--ro-bind", str(inputs / name), f"/inputs/{name}"])
+
+    # Check the negative controls in the very namespace that performs inference.
+    probe = ("import os, pathlib, sys\n"
+             "visible = [p for p in sys.argv[1:] if pathlib.Path(p).exists()]\n"
+             "if visible: raise RuntimeError(f'Unexpected replay inputs: {visible}')\n"
+             "os.execv(sys.executable, [sys.executable, '/package/predict.py', "
+             "'--data-dir', '/inputs', '--output-dir', '/output/reloaded'])")
+    hidden = [str(Path(path).resolve()) for path in hidden] + ["/package/predictions.csv", "/inputs/train.csv"]
+    env = {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "TMPDIR": "/tmp", "HOME": "/tmp",
+           "HF_HUB_OFFLINE": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+    with tempfile.TemporaryDirectory(dir=replay.parent) as temp:
+        with log.open("w") as stream:
+            subprocess.run([*cmd, "--bind", temp, "/output", "--", sys.executable, "-I", "-c", probe, *hidden],
+                           env=env, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        (Path(temp) / "reloaded").rename(replay)
 
 
 def main():
@@ -69,15 +124,8 @@ def main():
             cwd=repo, env=env))
         assert ledger["matches"] and ledger["exposure"] <= 19
         replay = workspace / f"{name}-reloaded"
-        replay_env = {k: env[k] for k in ("PATH", "LANG", "LD_LIBRARY_PATH") if k in env}
-        replay_env.update(TMPDIR="/tmp", HF_HUB_OFFLINE="1", PYTHONDONTWRITEBYTECODE="1")
-        isolated = ["bwrap", "--unshare-net", "--ro-bind", "/", "/", "--dev", "/dev",
-                    "--proc", "/proc", "--tmpfs", "/tmp", "--bind", str(workspace), str(workspace),
-                    "--tmpfs", str(jobs), "--tmpfs", str(raw), "--"]
-        with (workspace / f"{name}-replay.log").open("w") as log:
-            subprocess.run([*isolated, sys.executable, str(dest / "predict.py"), "--data-dir", str(inputs),
-                            "--output-dir", str(replay)], cwd=workspace, env=replay_env,
-                           stdout=log, stderr=subprocess.STDOUT, check=True)
+        replay_isolated(dest, inputs, replay, workspace / f"{name}-replay.log",
+                        hidden=[workspace, repo, args.reference_repo, args.training_csv])
         content = (dest / "predictions.csv").read_bytes()
         assert content == (replay / "predictions.csv").read_bytes()
         prediction = pd.read_csv(dest / "predictions.csv")

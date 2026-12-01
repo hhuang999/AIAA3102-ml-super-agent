@@ -386,8 +386,7 @@ def repair_from_plan(task_desc: str, data_preview: str, plan: str, rules: str) -
 
 SYNTHESIS_SYSTEM = (
     ROLE_LINE + " You are given the best solutions of several independent lines of work. Your task is to synthesise "
-    "these different approaches into a brand-new solution. This is a fresh start whose goal is to create new ideas by "
-    "combining insights from different successful directions."
+    "these different approaches into one deployable candidate suited to the official task metric and resource budget."
 )
 
 
@@ -397,9 +396,12 @@ def synthesis_prompt(task_desc: str, data_preview: str, reps: str, rules: str) -
         section("Best solution of each branch", reps),
         """# Requirements
 - Analyse the key techniques and practices behind each representative's success.
-- You are not improving one existing solution; you are creating a new one.
-- Look for synergies between the successful techniques of different branches.
-- The new solution must be original, not a simple concatenation.
+- If strong representatives correct different examples, consider an equal-weight average of two class-aligned
+  probability outputs. Compare it against its strongest constituent on held-out examples. Count both corrected
+  and newly wrong predictions, since disagreement alone is insufficient.
+- Consider a joint feature or model change if it gives a better reason to expect complementary strengths.
+- Fit any learned combination weights with aligned out-of-fold predictions from the training split.
+- Keep the selected pipeline small enough to train, freeze and reload each member within the resource limits.
 - Give an overview of the solution, then a single runnable, complete script.
 - Do not perform exploratory data analysis.""",
         rules,
