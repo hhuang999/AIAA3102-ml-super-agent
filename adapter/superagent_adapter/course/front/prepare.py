@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import math
 import re
+from importlib.resources import files
 from pathlib import Path
 
 from ..common import digest, inside_file, read_csv, read_json, write_csv, write_json
+from .spec_writer import LABEL_METRICS
 
 
 VALIDATION_POLICY = {
@@ -36,22 +38,27 @@ def _class(value, allowed):
     return str(int(numeric))
 
 
-def _csv_split(root, config, features, target, allowed, ignored=()):
+def _csv_split(root, config, features, target, allowed, ignored=(), *, optional_labels=False):
     path = inside_file(root, config['features'])
     columns, rows = read_csv(path)
-    if sorted(columns) != sorted([*features, target, *ignored]):
+    has_labels = target in columns
+    expected = [*features, *ignored]
+    if has_labels:
+        expected.append(target)
+    if (not has_labels and not optional_labels) or sorted(columns) != sorted(expected):
         raise ValueError('CSV input columns must be exactly the declared features, target and ignored columns')
-    return [[r[k] for k in features] for r in rows], [_class(r[target], allowed) for r in rows], [path]
+    labels = [_class(r[target], allowed) for r in rows] if has_labels else None
+    return [[r[k] for k in features] for r in rows], labels, [path]
 
 
-def _npy_split(root, config, features, target, allowed, trusted_pickle):
+def _npy_split(root, config, features, target, allowed, trusted_pickle, *, optional_labels=False):
     import numpy as np
     xp = inside_file(root, config['features'])
-    yp = inside_file(root, config['labels'])
+    yp = None if optional_labels and not config.get('labels') else inside_file(root, config['labels'])
     # NPY object arrays use pickle; explicit trusted-source acknowledgement is mandatory.
     x = np.load(xp, allow_pickle=trusted_pickle)
-    y = np.load(yp, allow_pickle=False)
-    if x.ndim != 2 or x.shape[1] != len(features) or y.ndim != 1 or len(x) != len(y):
+    y = np.load(yp, allow_pickle=False) if yp is not None else None
+    if x.ndim != 2 or x.shape[1] != len(features) or (y is not None and (y.ndim != 1 or len(x) != len(y))):
         raise ValueError('Feature/label shapes do not match the declared contract')
     def cell(v):
         if v is None:
@@ -61,14 +68,17 @@ def _npy_split(root, config, features, target, allowed, trusted_pickle):
         if not isinstance(v, (str, int, float, bool, np.generic)):
             raise ValueError('Only scalar features are supported')
         return str(v)
-    return [[cell(v) for v in row] for row in x], [_class(v, allowed) for v in y], [xp, yp]
+    labels = [_class(v, allowed) for v in y] if y is not None else None
+    paths = [xp, yp] if yp is not None else [xp]
+    return [[cell(v) for v in row] for row in x], labels, paths
 
 
 def prepare_task(spec_path, source_dir, task_dir, private_dir):
     spec = read_json(spec_path)
     version = spec.get('interface_version', '1.1')
-    if version not in ('0.1', '1.1') or spec.get('metric') != 'accuracy':
-        raise ValueError('Supported Core interfaces: 0.1 (legacy), 1.1; course metric: accuracy')
+    metric = spec.get('metric')
+    if version not in ('0.1', '1.1') or metric not in (LABEL_METRICS if version == '1.1' else ('accuracy',)):
+        raise ValueError(f'Unsupported course interface {version!r} or class-label metric {metric!r}')
     sample_name = 'sample_predictions.csv' if version == '1.1' else 'sample_submission.csv'
     if spec.get('validation_policy', 'core_default') != 'core_default':
         raise ValueError('Alternative validation policy requires a separately agreed contract')
@@ -100,16 +110,22 @@ def prepare_task(spec_path, source_dir, task_dir, private_dir):
     split_data, input_hashes = {}, {}
     for split in ('train', 'val', 'test'):
         config = spec['splits'][split]
+        optional_labels = version == '1.1' and split == 'test'
         if spec['input_format'] == 'csv':
-            x, y, paths = _csv_split(source, config, features, target, allowed, ignored)
+            x, y, paths = _csv_split(source, config, features, target, allowed, ignored, optional_labels=optional_labels)
         elif spec['input_format'] == 'npy':
-            x, y, paths = _npy_split(source, config, features, target, allowed, spec.get('trusted_pickle', False))
+            x, y, paths = _npy_split(source, config, features, target, allowed, spec.get('trusted_pickle', False),
+                                     optional_labels=optional_labels)
         else:
             raise ValueError('Supported input formats: csv, npy')
         if not x:
             raise ValueError('Empty splits are not supported')
         split_data[split] = x, y
-        input_hashes.update({p.relative_to(source).as_posix(): digest(p) for p in paths})
+        for path in paths:
+            name = path.relative_to(source).as_posix()
+            if name in input_hashes:
+                raise ValueError(f'Input file reused across features, labels or splits: {name}')
+            input_hashes[name] = digest(path)
     task.mkdir(parents=True)
     private.mkdir(parents=True, mode=0o700)
     data = task / 'data'
@@ -119,28 +135,51 @@ def prepare_task(spec_path, source_dir, task_dir, private_dir):
         for index, row in enumerate(x):
             rec = dict(zip(features, row))
             rec = {'id': f'{split}_{index:08d}', **rec}
-            if split != 'test':
+            if split == 'train' or (split == 'val' and version == '0.1'):
                 rec[target] = y[index]
             records.append(rec)
-        write_csv(data / f'{split}.csv', ['id', *features] + ([target] if split != 'test' else []), records)
-    labels = [{'id': f'test_{i:08d}', target: v} for i, v in enumerate(split_data['test'][1])]
-    write_csv(private / 'test_labels.csv', ['id', target], labels)
-    (private / 'test_labels.csv').chmod(0o600)
-    sample = [{'id': row['id'], target: str(allowed[0])} for row in labels]
+        filename = 'val_features.csv' if split == 'val' and version == '1.1' else f'{split}.csv'
+        write_csv(data / filename, list(records[0]), records)
+        if split == 'val' and version == '1.1':
+            write_csv(task / 'validation_labels.csv', ['id', target],
+                      ({'id': r['id'], target: label} for r, label in zip(records, y)))
+    test_x, test_y = split_data['test']
+    labels_hash = None
+    if test_y is not None:
+        labels = [{'id': f'test_{i:08d}', target: v} for i, v in enumerate(test_y)]
+        write_csv(private / 'test_labels.csv', ['id', target], labels)
+        (private / 'test_labels.csv').chmod(0o600)
+        labels_hash = digest(private / 'test_labels.csv')
+    sample = [{'id': f'test_{i:08d}', target: str(allowed[0])} for i in range(len(test_x))]
     write_csv(data / sample_name, ['id', target], sample)
+    validation_note = 'Use the provided labeled val.csv for validation.'
+    validation_policy = VALIDATION_POLICY
+    if version == '1.1':
+        write_json(task / 'task.yaml', {
+            'version': 1, 'metric': metric, 'classes': allowed, 'sample': sample_name,
+            'validation': {'format': 'csv', 'location': 'task', 'path': 'validation_labels.csv',
+                           'id': 'id', 'label': target},
+            'inference_inputs': ['val_features.csv', 'test.csv', sample_name],
+            'input_bindings': {name: {'format': 'csv', 'id': 'id', 'path': filename, 'features': features,
+                                      **({'label': target} if name == 'train' else {})}
+                               for name, filename in [('train', 'train.csv'), ('validation', 'val_features.csv'),
+                                                      ('test', 'test.csv')]},
+        })
+        (task / 'baseline.py').write_bytes(files('superagent').joinpath('course_baseline.py').read_bytes())
+        validation_note = ('Train on train.csv. For early stopping or tuning, split train.csv internally. '
+                           'Write predictions on all rows of val_features.csv. The evaluator holds their labels '
+                           'and scores the unchanged course validation split.')
+        validation_policy = {'name': 'fixed_provided_validation', 'adapter_resplits': False,
+                             'labeled_validation_visible_to_core': True, 'candidate_view': 'features_only'}
     desc = (
         f"# Classification task\n\n{spec['objective']}\n\n"
         f"Classes: {allowed}. Target: `{target}`.\n"
         f"Features: {', '.join(features)}. IDs identify rows only; do not use them as predictive features.\n\n"
         f"The task data is available as `{'./data' if version == '1.1' else './input'}` during candidate execution.\n"
         "- train.csv: labeled development data.\n"
-        "- val.csv: labeled development validation data, in the original provided split.\n"
         "- test.csv: final evaluation features only; never train or select solutions on this split.\n"
         f"- {sample_name}: all final IDs and exact required prediction columns. Values are placeholders.\n\n"
-        "Validation policy (provisional core_default): use the Core's default internal validation behavior on "
-        "allowed development data. The adapter does not resplit or merge train/val. The Core may combine "
-        "development rows under its default behavior; record the actual validation strategy in the solution.\n\n"
-        f"Metric: accuracy = correctly classified rows / evaluated rows, higher is better. "
+        f"{validation_note}\n\nMetric: {metric}, higher is better. "
         f"Prediction columns exactly `id,{target}`; `{target}` must be a class label from {allowed}, not a probability. "
         f"Include every test ID exactly once. Save {'./out/predictions.csv' if version == '1.1' else 'submission/submission.csv'} with no dataframe index.\n"
     )
@@ -150,12 +189,13 @@ def prepare_task(spec_path, source_dir, task_dir, private_dir):
         'schema_version': '0.1',
         'core_interface_version': version, 'prediction_template': 'data/' + sample_name,
         'task': {'task_id': spec['task_id'], 'modality': spec['modality'], 'target': target,
-                 'classes': allowed, 'feature_columns': features, 'metric': {'name': 'accuracy', 'higher_is_better': True},
+                 'classes': allowed, 'feature_columns': features, 'metric': {'name': metric, 'higher_is_better': True},
                  'rows': {s: len(x) for s, (x, y) in split_data.items()}},
-        'policy': {'validation': VALIDATION_POLICY, 'test_label_boundary': BOUNDARY,
-                   'final_choice': choice, 'delivery_mode': 'full_script', 'cost_control_owner': 'external_team_module'},
+        'policy': {'validation': validation_policy, 'test_label_boundary': BOUNDARY,
+                   'final_choice': choice, 'delivery_mode': 'frozen_model' if version == '1.1' else 'full_script',
+                   'cost_control_owner': 'course_request_ledger'},
         'source_hashes': input_hashes, 'spec_sha256': digest(spec_path), 'public_hashes': public_hashes,
-        'private_labels_sha256': digest(private / 'test_labels.csv'),
+        'private_labels_sha256': labels_hash,
         'row_id_rule': 'split name plus original zero-based row index, width 8',
         'formal_evaluation_eligible': False,
     }
@@ -175,6 +215,9 @@ def verify_inputs(task_dir, private_dir):
         raise ValueError('Public task files changed')
     if any(digest(inside_file(task, p)) != sha for p, sha in m['public_hashes'].items()):
         raise ValueError('Public task hash mismatch')
-    if digest(inside_file(private, 'test_labels.csv')) != m['private_labels_sha256']:
+    if m['private_labels_sha256'] is None:
+        if (private / 'test_labels.csv').exists():
+            raise ValueError('Unexpected private labels for an unlabeled test set')
+    elif digest(inside_file(private, 'test_labels.csv')) != m['private_labels_sha256']:
         raise ValueError('Private label hash mismatch')
     return m

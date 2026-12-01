@@ -10,7 +10,8 @@ import re
 
 from .scan import SPLIT_WORDS, data_files
 
-FIXED = {'interface_version': '1.1', 'metric': 'accuracy', 'validation_policy': 'core_default',
+LABEL_METRICS = ('accuracy', 'balanced_accuracy', 'f1_macro', 'f1_weighted')
+FIXED = {'interface_version': '1.1', 'validation_policy': 'core_default',
          'final_choice': 'final'}
 TARGET_NAMES = ('label', 'labels', 'target', 'y', 'class', 'outcome')
 LABEL_PREFIXES = ('y_', 'label_', 'labels_', 'target_')
@@ -67,10 +68,27 @@ def _objective(profile):
     return f'Classify rows of the {profile["name"]} dataset.'
 
 
+def _documented_metrics(profile):
+    from superagent.metrics import extract_metric_hints
+
+    docs = '\n'.join(profile['docs'].values())
+    hints = extract_metric_hints(docs)
+    # Some aliases cover both label and probability encodings.
+    hints.discard('accuracy_at_0.5')
+    if re.search(r'\bF[ -]?1\b', docs, re.I) and not any(m.startswith('f1_') for m in hints):
+        hints.add('f1_unspecified')
+    if re.search(r'\bauc\b', docs, re.I) and not any('auc' in name for name in hints):
+        hints.add('auc')
+    return hints
+
+
 def heuristic_draft(profile):
     """A draft from file names, column names and documentation alone."""
     csvs, npys = data_files(profile, 'csv'), data_files(profile, 'npy')
-    draft = {'task_id': _safe_id(profile['name']), 'objective': _objective(profile), 'ignore_columns': []}
+    hints = _documented_metrics(profile)
+    metric = next(iter(hints)) if len(hints) == 1 else 'unspecified' if hints else 'accuracy'
+    draft = {'task_id': _safe_id(profile['name']), 'objective': _objective(profile), 'ignore_columns': [],
+             'metric': metric}
     if csvs and not npys:
         split = {k: v[0]['name'] for k, v in _by_split(csvs).items() if len(v) == 1}
         draft.update(input_format='csv', train_file=split.get('train'), val_file=split.get('val'),
@@ -103,7 +121,7 @@ def heuristic_draft(profile):
 
 DRAFT_FIELDS = ('task_id', 'modality', 'input_format', 'train_file', 'val_file', 'test_file',
                 'train_labels', 'val_labels', 'test_labels', 'target', 'feature_columns',
-                'ignore_columns', 'objective')
+                'ignore_columns', 'objective', 'metric')
 
 
 def llm_schema():
@@ -122,6 +140,9 @@ def llm_schema():
         'feature_columns': Field('string_list', 'input columns in file order; for npy, one name per array column'),
         'ignore_columns': Field('string_list', 'csv only: columns that are neither features nor the target, such as a row id'),
         'objective': Field('string', 'one or two English sentences: what is predicted and what each class means'),
+        'metric': Field('string', 'Designated primary evaluation metric. Use accuracy, balanced_accuracy, '
+                        'f1_macro or f1_weighted when specified, otherwise give the actual metric. '
+                        'When no metric is specified, use accuracy.'),
     }
 
 
@@ -150,7 +171,7 @@ def llm_draft(profile, ask):
 
 def spec_to_draft(spec):
     """Turn a full spec (for example one edited by hand) back into a draft for ``build_spec``."""
-    draft = {k: spec.get(k) for k in ('task_id', 'modality', 'input_format', 'target', 'objective')}
+    draft = {k: spec.get(k) for k in ('task_id', 'modality', 'input_format', 'target', 'objective', 'metric')}
     draft['feature_columns'] = list(spec.get('feature_columns') or [])
     draft['ignore_columns'] = list(spec.get('ignore_columns') or [])
     for split, entry in (spec.get('splits') or {}).items():
@@ -182,6 +203,10 @@ def build_spec(draft, profile):
     spec = {**FIXED, 'task_id': _safe_id(draft.get('task_id')), 'modality': draft.get('modality') or 'tabular',
             'input_format': fmt, 'feature_columns': list(draft.get('feature_columns') or []),
             'target': draft.get('target'), 'objective': (draft.get('objective') or '').strip()}
+    hints = _documented_metrics(profile)
+    spec['metric'] = draft.get('metric', 'accuracy')
+    if spec['metric'] not in LABEL_METRICS or (hints and spec['metric'] not in hints):
+        problems.append(f"题面指标 {sorted(hints)} 与支持的类别指标或所选指标 {spec['metric']!r} 不一致。")
     splits, label_values = {}, []
     for split in ('train', 'val', 'test'):
         file = draft.get(split + '_file')
@@ -189,16 +214,25 @@ def build_spec(draft, profile):
             problems.append(f'{split} 文件没有找到：{file!r}')
             continue
         entry = {'features': file}
+        if names[file]['split'] not in (None, split):
+            problems.append(f'{split} 文件 {file!r} 属于其他划分。')
         if fmt == 'npy':
             labels = draft.get(split + '_labels')
-            if not labels or labels not in names or names[labels]['kind'] != 'npy':
+            if not labels and split == 'test':
+                pass  # The grade may be available only on the course server.
+            elif not labels or labels not in names or names[labels]['kind'] != 'npy':
                 problems.append(f'{split} 标签文件没有找到：{labels!r}')
             else:
                 entry['labels'] = labels
+                if names[labels]['split'] not in (None, split):
+                    problems.append(f'{split} 标签文件 {labels!r} 属于其他划分。')
                 if split != 'test':
                     label_values += list((names[labels].get('values') or {}).keys())
         splits[split] = entry
     spec['splits'] = splits
+    paths = [path for entry in splits.values() for path in entry.values()]
+    if len(paths) != len(set(paths)):
+        problems.append('训练、验证和测试必须使用不同的特征与标签文件。')
     if not spec['target']:
         problems.append('没有确定标签列。')
     if not spec['feature_columns']:
@@ -212,7 +246,10 @@ def build_spec(draft, profile):
         declared = sorted([*spec['feature_columns'], spec['target'] or '', *ignored])
         for split, entry in splits.items():
             info = names[entry['features']]
-            if sorted(info['columns']) != declared:
+            expected = declared
+            if split == 'test' and spec['target'] not in info['columns']:
+                expected = sorted([*spec['feature_columns'], *ignored])
+            if sorted(info['columns']) != expected:
                 problems.append(f'{entry["features"]} 的列与声明不一致：文件 {info["columns"]}')
             elif split != 'test':
                 label_values += list(info.get('low_cardinality_values', {}).get(spec['target'], {}).keys())
@@ -229,7 +266,7 @@ def build_spec(draft, profile):
             problems.append('NPY 是对象数组，需要确认信任该文件后才能读取形状。')
     classes = _int_classes(set(label_values)) if label_values else None
     if classes is None:
-        problems.append('训练或验证标签不是整数类别，当前只支持整数类别的 accuracy 任务。')
+        problems.append('训练或验证标签不是整数类别，当前课程入口需要整数类别。')
     elif len(classes) < 2:
         problems.append(f'训练和验证标签只有 {classes}，至少需要两个类别。')
     spec['classes'] = classes or []

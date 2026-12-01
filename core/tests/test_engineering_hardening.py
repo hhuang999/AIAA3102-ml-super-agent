@@ -34,7 +34,7 @@ def test_ledger_separates_non_quota_and_no_billing(tmp_path):
     # Multiple rate_limited / overloaded / not_sent retries must NOT exhaust operation_extra_sends
     for st in ("not_sent", "rate_limited", "overloaded"):
         att = ledger.begin("op1", "planner.structured", "c1", "s1", reserve=1.0)
-        ledger.finish(att, 99.0, {"model": "m"}, st)
+        ledger.finish(att, None, {"model": "m"}, st)
     assert ledger.sends("c1") == 0
     # Regular calls still succeed up to 1 normal + 1 extra
     a1 = ledger.begin("op1", "planner.structured", "c1", "s1", reserve=1.0)
@@ -44,8 +44,9 @@ def test_ledger_separates_non_quota_and_no_billing(tmp_path):
     assert ledger.sends("c1") == 2
     with ledger.db() as db:
         costs = [r[0] for r in db.execute("SELECT cost FROM attempts WHERE status IN ('not_sent','rate_limited','overloaded')")]
-    assert costs == [0.0, 0.0, 0.0]
-    assert set(NON_QUOTA_STATUSES) <= set(NO_BILLING_STATUSES)
+    assert costs == [0.0, 0.0, None]
+    assert ledger.summary()["risk_reserve"] == 1.0
+    assert set(NON_QUOTA_STATUSES) - set(NO_BILLING_STATUSES) == {"overloaded"}
 
 
 def test_schema_rejects_nan_and_inf():

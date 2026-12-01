@@ -272,9 +272,7 @@ class OpenAITransport:
             if not text and not usage:
                 err = TransientAPIError(type(exc).__name__)
                 cat = exc.__cause__ if isinstance(exc, openai.APIConnectionError) else exc
-                if isinstance(cat, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)) or (
-                    isinstance(exc, openai.APIConnectionError) and cat is None
-                ):
+                if isinstance(cat, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
                     err.not_sent = True
                 raise err from exc
             reason = "interrupted"
@@ -298,6 +296,12 @@ def call_cost(group: Mapping[str, Any], prompt_tokens: int | None, completion_to
         return None
     return ((prompt_tokens or 0) * float(group.get("input_price_per_million", 0.0))
             + (completion_tokens or 0) * float(group.get("output_price_per_million", 0.0))) / 1e6
+
+
+def request_reserve(group, messages, max_tokens):
+    """Upper allowance for UTF-8 text, chat framing and the requested output ceiling."""
+    prompt_allowance = sum(len(m["content"].encode("utf-8")) + 32 for m in messages)
+    return call_cost(group, prompt_allowance, max_tokens)
 
 
 def abort_decision(role: str, seconds_left: float, reserve: float, interrupted: bool, hard_stop: bool) -> bool:
@@ -352,7 +356,7 @@ class LLMGateway:
             try:
                 logs = self.calls_log_path.parent
                 task = logs.parent.name if logs.name == "logs" else logs.name
-                self._usage_ledger = UsageLedger(logs, task=task)
+                self._usage_ledger = UsageLedger(logs, task=task, course_tariff=bool(llm_cfg.get("course_tariff")))
             except OSError as exc:
                 log.warning("usage ledger was not opened: %s", exc)
 
@@ -396,9 +400,14 @@ class LLMGateway:
         return call_cost(group, pt, ct)
 
     def _receipt_cost(self, group, resp):
-        cost = self._cost(group, resp.prompt_tokens, resp.completion_tokens)
-        if cost is not None and resp.cached_tokens is not None:
-            cost -= resp.cached_tokens * (group["input_price_per_million"] - group.get("cached_input_price_per_million", group["input_price_per_million"])) / 1e6
+        if resp.finish_reason == "interrupted" or not resp.transport_complete:
+            return None
+        return self._priced_tokens(group, resp.prompt_tokens, resp.completion_tokens, resp.cached_tokens)
+
+    def _priced_tokens(self, group, prompt, output, cached):
+        cost = self._cost(group, prompt, output)
+        if cost is not None and cached is not None and 0 <= cached <= prompt:
+            cost -= cached * (group["input_price_per_million"] - group.get("cached_input_price_per_million", group["input_price_per_million"])) / 1e6
         return cost
 
     def _log(self, row: dict[str, Any]) -> None:
@@ -519,8 +528,7 @@ class LLMGateway:
             if time.monotonic() < cool_until:
                 raise DeferredCall("endpoint cooling down", cool_until)
             sig = fingerprint(request)
-            # UTF-8 bytes give a conservative input allowance for these text prompts.
-            reserve = call_cost(group, sum(len(m["content"].encode()) + 32 for m in request["messages"]), request["max_tokens"])
+            reserve = request_reserve(group, request["messages"], request["max_tokens"])
             attempt_id = self.ledger.begin(node_id, role, call_id, sig, reserve) if self.ledger else new_id()
             attempt_counter[0] += 1
             attempt = attempt_counter[0]
@@ -541,6 +549,8 @@ class LLMGateway:
                         return
                     abandoned_logged.wait()
                     charge = self._receipt_cost(group, late)
+                    if charge is None:
+                        return
                     row = dict(attempt_id=attempt_id, prompt_tokens=late.prompt_tokens, completion_tokens=late.completion_tokens,
                                reasoning_tokens=late.reasoning_tokens, cached_tokens=late.cached_tokens,
                                cost=charge, provider_id=late.provider_id)
@@ -628,10 +638,20 @@ class LLMGateway:
         ledger = self.ledger
         assert ledger is not None
         signature = fingerprint(request)
+        group = self._group(role)
+        reserve = request_reserve(group, request["messages"], request["max_tokens"])
         prompt_bytes = sum(len(m["content"].encode()) for m in request["messages"])
         max_ctx = int(self.cfg.get("max_context_tokens", 1_000_000))
         if prompt_bytes + request["max_tokens"] + 256 > max_ctx:
             raise PermanentCall("required_context_too_large")
+
+        def price_receipt(usage):
+            return self._priced_tokens(group, usage.get("input_tokens"), usage.get("output_tokens"),
+                                      usage.get("cached_input_tokens"))
+
+        def finish(aid, status, reason, latency, **timing):
+            ledger.finish_request(aid, status, reason, latency, price_receipt=price_receipt, **timing)
+
         max_retries = max(0, int(self.cfg.get("api_max_retries", 1)))
         api_failures = 0
         while True:
@@ -653,12 +673,12 @@ class LLMGateway:
                     raise PermanentCall(ef)
                 if time.monotonic() < cu:
                     raise DeferredCall("endpoint_cooldown", cu)
-                attempt = ledger.begin_request(operation, role, call_id, signature, request)
+                attempt = ledger.begin_request(operation, role, call_id, signature, request, reserve)
                 counter[0] += 1
                 return attempt
 
             try:
-                resp = self.transport.invoke(request, lambda: self.should_abort(role), begin, ledger.receive_usage, ledger.finish_request)
+                resp = self.transport.invoke(request, lambda: self.should_abort(role), begin, ledger.receive_usage, finish)
             except FatalAPIError as exc:
                 if getattr(exc, "status", None) in (401, 402, 403) or str(exc) == "missing_api_credential":
                     with self._lock:
@@ -695,7 +715,7 @@ class LLMGateway:
                 "max_tokens": request["max_tokens"], "prompt_bytes": prompt_bytes,
                 "prompt_tokens": resp.prompt_tokens, "completion_tokens": resp.completion_tokens,
                 "finish_reason": resp.finish_reason, "provider_id": resp.provider_id,
-                "returned_model": resp.returned_model, "cost": None,
+                "returned_model": resp.returned_model, "cost": self._receipt_cost(group, resp),
             }
             self._log_prompt(operation, role, counter[0], request["messages"])
             return resp

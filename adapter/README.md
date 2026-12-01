@@ -92,6 +92,29 @@ Each run gets `adapter/outputs/course/<folder>/<timestamp>/` with `spec.json`, `
 and `front/logs/llm_calls.jsonl` (the spec writer's own calls). Test files contribute only headers, row counts
 and shapes to the model prompt. `--no-llm` writes the spec by rules alone; `--yes` accepts every default.
 
+For unattended server runs pass `--core-config core/configs/course_final_19cny.yaml --yes` from
+the repository root. Use a new `--workspace` for each experiment. Add `--no-evaluate` during
+development to keep final labels sealed. Feature-only test splits can be graded externally.
+The course 1.1 adapter accepts table or text fields in CSV and two-dimensional feature arrays
+in NPY with integer classes. Its class-label metrics are accuracy, balanced accuracy,
+macro F1 and weighted F1. The adapter assigns IDs by split and original row position,
+writes an unlabeled validation feature view, and supplies the evaluator with separate truth.
+
+To reload, copy `val_features.csv`, `test.csv` and `sample_predictions.csv` from the
+prepared `task/data/` into an inference directory and point the package at it.
+
+```bash
+"$SUPERAGENT_PYTHON" "$JOB/run/delivery/predict.py" --data-dir "$INFERENCE" --output-dir "$NEW_OUTPUT"
+```
+
+The following paid smoke check generates a synthetic three-class task, runs the course UI,
+moves its original working directories aside and checks every ID and prediction after reload.
+Run it from the repository root in the configured Python environment.
+
+```bash
+"$SUPERAGENT_PYTHON" core/tests/acceptance/course_delivery_smoke.py --workspace "$RUNS/smoke-$(date +%s)"
+```
+
 ## Tests
 
 ```bash

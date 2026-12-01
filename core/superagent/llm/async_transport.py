@@ -190,9 +190,7 @@ class AsyncDeepSeekTransport:
                 httpx.ReadTimeout: "read_idle_timeout", httpx.ConnectTimeout: "connect_timeout",
                 httpx.PoolTimeout: "pool_timeout",
             }.get(type(category), "network_error")
-            is_unsent = isinstance(category, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)) or (
-                isinstance(exc, openai.APIConnectionError) and category is None
-            )
+            is_unsent = isinstance(category, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
             status = "not_sent" if is_unsent else reason
             failure = TransientAPIError(reason)
             failure.not_sent = is_unsent

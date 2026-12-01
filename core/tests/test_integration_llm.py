@@ -100,6 +100,7 @@ def test_interrupt(small_task, tmp_path):
     best_before = None
     deadline = time.monotonic() + 900
     while time.monotonic() < deadline:
+        assert proc.poll() is None, f"Core exited before its first solution (status {proc.returncode})"
         time.sleep(3)
         try:
             st = json.loads((out / "status.json").read_text())

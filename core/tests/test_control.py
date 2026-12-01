@@ -31,6 +31,62 @@ def _timing(i, step, exec_s, ok=True):
     return StepTiming(step=i, node_id=f"n{i}", kind="refine", ok=ok, step_seconds=step, exec_seconds=exec_s)
 
 
+def test_initial_generation_reserves_step_until_its_worker_finishes(tmp_path, monkeypatch):
+    from threading import Barrier, Event
+    from superagent.search import SearchController
+
+    ctx = _ctx(tmp_path, resources__parallel=1, run__max_steps=2, search__initial_drafts=2,
+               execution__draft_launch_stagger_seconds=0)
+    controller = SearchController(ctx)
+    writing = Barrier(2)
+    first_finished = Event()
+    executed = []
+
+    def generate(rec):
+        if writing.wait(timeout=5) == 0:
+            assert first_finished.wait(timeout=5)
+        return mk(ctx.tree, "draft", ctx.tree.root, score=.75, append=False)
+
+    def execute(task):
+        executed.append(task.kind)
+        if task.node is None:
+            mk(ctx.tree, "refine", ctx.tree.root, score=.75)
+        else:
+            ctx.tree.append(task.node)
+        return None
+
+    after_task = controller._after_task
+
+    def finished(follow):
+        after_task(follow)
+        first_finished.set()
+
+    monkeypatch.setattr(controller, "_write_initial_draft", generate)
+    monkeypatch.setattr(controller, "_execute", execute)
+    monkeypatch.setattr(controller, "_after_task", finished)
+    controller.run()
+    assert executed == ["run_draft", "run_draft"]
+    assert controller.active == 0 and len(ctx.tree.solution_nodes()) == 2
+
+
+def test_single_slot_course_baseline_leaves_the_next_step_for_feedback(tmp_path, monkeypatch):
+    from pathlib import Path
+    from superagent import course_baseline
+    from superagent.search import SearchController
+
+    ctx = _ctx(tmp_path, resources__parallel=1, search__initial_drafts=2, run__max_steps=2,
+               execution__draft_launch_stagger_seconds=0)
+    ctx.task_spec = object()
+    (ctx.task_dir / "baseline.py").write_bytes(Path(course_baseline.__file__).read_bytes())
+    controller = SearchController(ctx)
+    monkeypatch.setattr(controller, "_write_initial_draft",
+                        lambda rec: mk(ctx.tree, "draft", ctx.tree.root, score=.75, append=False))
+    controller._startup()
+    assert controller.active == 1
+    assert controller.queue.get_nowait().kind == "run_draft"
+    assert controller.queue.empty()
+
+
 def test_time_allocation_before_any_step(tmp_path):
     ctx = _ctx(tmp_path, resources__parallel=2, resources__num_cpus=2)
     rule = TimeAllocationRule(ctx.cfg["control"]["time_allocation"], 7200)

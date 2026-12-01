@@ -8,6 +8,7 @@ take precedence over both.
 from __future__ import annotations
 
 import copy
+import math
 import os
 from pathlib import Path
 from typing import Any, Mapping
@@ -18,6 +19,10 @@ from .errors import ConfigError
 
 RESOURCE_DIR = Path(__file__).resolve().parent / "resources"
 DEFAULT_CONFIG_PATH = RESOURCE_DIR / "default_config.yaml"
+COURSE_FLASH_MODELS = {
+    "deepseek-flash", "deepseek-v4.1-flash", "deepseek-v4.1-flash-1017",
+    "deepseek-v4-flash", "deepseek-v4-flash-vision-exp",
+}
 
 # Keys whose values must come from a fixed set.
 ENUM_KEYS: dict[tuple[str, ...], tuple[str, ...]] = {
@@ -215,6 +220,8 @@ def build_config(
     if cfg["review"]["sensitive_effort"] not in ("off","low","high","max"):
         raise ConfigError("invalid review.sensitive_effort")
     adaptive=cfg["control"]["adaptive"]
+    if not 0 <= adaptive["patience_fraction"] <= 1:
+        raise ConfigError("control.adaptive.patience_fraction must be between 0 and 1")
     if not 0<adaptive["admission_quantile"]<=1 or min(adaptive["explore_every"],adaptive["initial_script_seconds"],adaptive["initial_other_seconds"])<1 or adaptive["max_rung"]<0 or adaptive["initial_operation_cost"]<0:
         raise ConfigError("invalid control.adaptive quantile, exploration interval or time limits")
     for role, policy in cfg["llm"]["role_policy"].items():
@@ -249,9 +256,36 @@ def build_config(
             for p in path[:-1]:
                 cur = cur[p]
             cur[path[-1]] = str(pv)
+    if cfg["llm"]["course_tariff"]:
+        apply_course_budget(cfg)
     return cfg
 
 
 def dump_config(cfg: Mapping[str, Any]) -> str:
     """YAML text of the effective configuration. It never contains the API key."""
     return yaml.safe_dump(dict(cfg), sort_keys=False, allow_unicode=True)
+
+
+def apply_course_budget(cfg: dict[str, Any]) -> None:
+    """Use one task-wide RMB 19 ceiling and the course's undiscounted prices."""
+    llm = cfg["llm"]
+    cap = cfg["control"]["cost_cap"]
+    if llm["currency"] != "CNY" or cap["currency"] != "CNY" or cap["rate_to_cap_currency"] != 1:
+        raise ConfigError("course runs require token prices and the cost cap in CNY")
+    limit = cap["limit"]
+    if not math.isfinite(limit):
+        raise ConfigError("course cost limit must be finite")
+    cap["limit"] = min(19.0, limit) if limit > 0 else 19.0
+    cap["mode"] = "enforce"
+    llm["course_tariff"] = True
+    # Agent-side embedding tokens would also need a course price and ledger.
+    # Keywords can retrieve past experiments without another model call.
+    cfg["experience"]["vector"]["enabled"] = False
+    routes = {name: llm[name]["model"] for name in ("generation", "judgement")}
+    routes.update({name: policy["model"] for name, policy in llm["role_policy"].items() if "model" in policy})
+    for name, model in routes.items():
+        if model.lower() not in COURSE_FLASH_MODELS:
+            raise ConfigError(f"course price card unavailable for {name} model {model!r}")
+    for name in ("generation", "judgement"):
+        llm[name].update(input_price_per_million=1.0, cached_input_price_per_million=1.0,
+                         output_price_per_million=4.0)

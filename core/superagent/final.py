@@ -260,6 +260,7 @@ def evaluate(scorer: Scorer, scores: Sequence[float], rows: list[str], hib: bool
         tie_gain = None
     halves = stratified_halves(rows, getattr(scorer, "truth", None))
     single = [scorer.pair(_single(n), h) for h in halves]
+    single_full = scorer.pair(_single(n), rows)
     results: list[dict[str, Any]] = []
     plans: list[tuple[str, Callable[[list[str]], list[float]]]] = [
         (p.method, (lambda rws, w=p.weights: w)) for p in _fixed_plans(scores, hib, scorer.fmt.get("strategy"))
@@ -271,16 +272,19 @@ def evaluate(scorer: Scorer, scores: Sequence[float], rows: list[str], hib: bool
             w = fit(halves[1 - h])
             pairs.append(scorer.pair(w, halves[h]))
         verdicts = [_half_verdict(s, b, hib, min_gain, tie_gain) for s, b in zip(pairs, single)]
-        accepted = all(v is not None for v in verdicts)
-        full_w = fit(rows)
+        full_w = [round(w, 6) for w in fit(rows)]
         full = scorer.pair(full_w, rows)
-        row: dict[str, Any] = {"method": method, "weights": [round(x, 6) for x in full_w], "half_scores": [p[0] for p in pairs],
-                               "full_score": full[0], "accepted": accepted, "half_verdicts": verdicts}
+        # The deployed weights are fitted once more on all validation rows.
+        # Cross-fitted improvements alone do not imply this actual plan improves.
+        full_verdict = _half_verdict(full, single_full, hib, min_gain, tie_gain)
+        accepted = all(v is not None for v in verdicts) and full_verdict is not None
+        row: dict[str, Any] = {"method": method, "weights": full_w, "half_scores": [p[0] for p in pairs],
+                               "full_score": full[0], "accepted": accepted, "half_verdicts": verdicts,
+                               "full_verdict": full_verdict}
         if scorer.secondary is not None:
             row["half_tie_break_scores"] = [p[1] for p in pairs]
             row["full_tie_break_score"] = full[1]
         results.append(row)
-    single_full = scorer.pair(_single(n), rows)
     out: dict[str, Any] = {"single_half_scores": [p[0] for p in single], "single_full_score": single_full[0],
                            "candidates": results, "half_sizes": [len(h) for h in halves]}
     if scorer.secondary is not None:

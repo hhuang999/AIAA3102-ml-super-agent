@@ -11,6 +11,7 @@ from pathlib import Path
 from .errors import InvalidInputError
 
 _NVIDIA_CTRL_DEVICES = (
+    "/dev/dxg",  # WSL2 exposes its CUDA adapter through this device.
     "/dev/nvidiactl",
     "/dev/nvidia-uvm",
     "/dev/nvidia-uvm-tools",

@@ -153,6 +153,8 @@ def main():
     parser.add_argument('--higher-is-better', required=True, choices=['true'])
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--config')  # Accepted for the launcher contract; no runtime starts.
+    for name in ('num-gpus', 'num-cpus', 'parallel', 'max-steps', 'time-limit-secs'):
+        parser.add_argument('--' + name, type=int)
     parser.add_argument('--mode', default='single',
                         choices=['single', 'ensemble', 'partial', 'novalid', 'no_valid', 'summaryconflict'])
     args = parser.parse_args()

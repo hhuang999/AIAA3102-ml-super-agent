@@ -17,6 +17,121 @@ def _slow_final(*args, **kwargs):
     time.sleep(60)
 
 
+def test_plateau_closes_admission_but_leaves_current_workers_running(tmp_path):
+    ctx = make_ctx(tmp_path, cfg_over={"control__adaptive__patience_fraction": .25,
+                                       "control__cost_cap__limit": 20.0, "resources__parallel": 2})
+    ctrl = AdaptiveController(ctx)
+    st = replace(build_state(ctx), time_limit_secs=1000, elapsed_secs=10, nodes_total=1,
+                 best_score=.8, cost=1.0)
+    timing = StepTiming(1, "paid", "draft", True, 10, 8)
+    ctrl.on_step_finished(st, timing)
+    ctrl.on_step_finished(replace(st, nodes_total=4, elapsed_secs=300, cost=7), timing)
+    assert ctrl.may_start_step(st).allow  # Wait for two complete parallel waves.
+    ctrl.on_step_finished(replace(st, nodes_total=5, elapsed_secs=301, cost=7), timing)
+    assert not ctrl.may_start_step(st).allow
+    choice, details = ctrl.choose(st)
+    assert choice is None and details["reason"] == ctx.stop_reason == "validation_plateau"
+    assert not ctx.hard_event.is_set() and not ctx.stop_event.is_set()
+
+
+def test_vote_resets_patience_and_delayed_snapshot_cannot_rewind_it():
+    from superagent.control.patience import Patience
+
+    patience = Patience(.25)
+    def observe(nodes, elapsed, cost, vote=None):
+        patience.observe({"nodes": nodes, "elapsed_secs": elapsed, "cost": cost,
+                          "best_score": .80, "top_three_vote": vote},
+                         higher=True, min_gain=.0001, cost_limit=20, time_limit=100, parallel=1)
+
+    observe(1, 5, 1)
+    observe(5, 23, 5, vote=.85)
+    observe(2, 6, 2)  # Concurrent completion callback arrived late.
+    observe(8, 31, 7, vote=.82)
+    assert patience.closed is None and patience.last_progress["nodes"] == 5
+    observe(10, 49, 8, vote=.85)
+    assert patience.closed["at_stop"]["nodes"] == 10  # Wall time can bind before cost.
+
+
+def test_out_of_order_concurrent_completions_keep_the_later_snapshot(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    ctx = make_ctx(tmp_path, cfg_over={"control__adaptive__patience_fraction": .25,
+                                       "control__cost_cap__limit": 20.0, "resources__parallel": 2})
+    ctrl = AdaptiveController(ctx)
+    entered, release = Event(), Event()
+    def slow_vote(ctx, node_id, as_of_step):
+        if node_id == "slow":
+            entered.set()
+            assert release.wait(5)
+            return .95
+        return None
+    monkeypatch.setattr("superagent.control.adaptive.top_three_vote", slow_vote)
+    state = replace(build_state(ctx), time_limit_secs=1000, nodes_total=1, elapsed_secs=1,
+                    best_score=.8, cost=1)
+    def record(nodes, elapsed, cost, score, node_id):
+        ctrl.on_step_finished(replace(state, nodes_total=nodes, elapsed_secs=elapsed, cost=cost, best_score=score),
+                              StepTiming(nodes, node_id, "refine", True, 10, 5))
+
+    record(1, 1, 1, .8, "first")
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(record, 4, 15, 5, .8, "slow")
+        try:
+            assert entered.wait(5)
+            record(5, 16, 6, .85, "fast")
+        finally:
+            release.set()
+        future.result()
+    record(9, 30, 11, .85, "last")
+    assert ctrl.patience.closed["last_progress"]["nodes"] == 5
+    assert ctrl.patience.best_vote is None and ctrl.patience.best_single == .85
+
+
+@pytest.mark.parametrize(("metric", "expected"), [
+    ("accuracy", .75), ("balanced_accuracy", .5), ("f1_macro", 3 / 7), ("f1_weighted", 9 / 14),
+])
+def test_patience_vote_uses_declared_metric_and_only_completed_models(tmp_path, metric, expected):
+    import pandas as pd
+    from superagent.contract import TaskSpec
+    from superagent.control.patience import top_three_vote
+
+    ctx = make_ctx(tmp_path)
+    ctx.task_spec = TaskSpec(metric, ["A", "B", "C"], ["id", "label"],
+                             pd.Series(["A", "A", "A", "C"], index=list("wxyz")), [], "", "sig", False)
+    ctx.tree.top_list = [mk(ctx.tree, "draft", ctx.tree.root, score=s) for s in (.8, .7, .6)]
+    for node, labels in zip(ctx.tree.top_list, ("ABBA", "BAAB", "CAAC")):
+        folder = ctx.executor.run_dir(node.id) / "out"
+        folder.mkdir(parents=True)
+        pd.DataFrame({"id": list("zyxw"), "label": list(labels[::-1])}).to_csv(folder / "val_predictions.csv", index=False)
+    assert top_three_vote(ctx, ctx.tree.top_list[-1].id, 3) == pytest.approx(expected)
+    assert top_three_vote(ctx, ctx.tree.top_list[0].id, 2) is None
+    assert top_three_vote(ctx, "not-a-member", 3) is None
+
+
+def test_probability_vote_uses_log_loss_and_smaller_is_better(tmp_path):
+    import math
+    import pandas as pd
+    from superagent.contract import TaskSpec
+    from superagent.control.patience import Patience, top_three_vote
+
+    ctx = make_ctx(tmp_path, higher=False)
+    ctx.task_spec = TaskSpec("log_loss", ["A", "B"], ["id", "A", "B"],
+                             pd.Series(["B"], index=["x"]), [], "", "sig", True)
+    ctx.tree.top_list = [mk(ctx.tree, "draft", ctx.tree.root, score=s) for s in (.4, .5, .6)]
+    for node, p_b in zip(ctx.tree.top_list, (.9, .6, .6)):
+        folder = ctx.executor.run_dir(node.id) / "out"
+        folder.mkdir(parents=True)
+        pd.DataFrame({"id": ["x"], "A": [1-p_b], "B": [p_b]}).to_csv(folder / "val_predictions.csv", index=False)
+    vote = top_three_vote(ctx, ctx.tree.top_list[-1].id, 3)
+    assert vote == pytest.approx(-math.log(.7))
+    patience = Patience(.25)
+    for count, cost, ensemble in [(1, 0, None), (3, 6, vote)]:
+        patience.observe({"nodes": count, "elapsed_secs": count, "cost": cost,
+                          "best_score": .4, "top_three_vote": ensemble},
+                         higher=False, min_gain=.0001, cost_limit=20, time_limit=1000, parallel=1)
+    assert patience.closed is None and patience.last_progress["nodes"] == 3
+
+
 def test_deadline_kills_slow_ensemble_and_preserves_incumbent(tmp_path, monkeypatch):
     from time import monotonic
     from superagent.run import _write_final

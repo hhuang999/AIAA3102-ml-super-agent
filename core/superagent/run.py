@@ -23,7 +23,7 @@ from .bookkeeping import INTERFACE_VERSION, update_rankings, write_search_tree, 
 from .catalog import build_catalog, offline_env
 from .contract import load_spec
 from .publication import latest
-from .config import build_config, dump_config
+from .config import apply_course_budget, build_config, dump_config
 from .context import LockedRandom, OutputPaths, RunContext
 from .control import build_state, detect_gpus, load_controller_class, make_controller
 from .control.hardware import cuda_mask
@@ -152,6 +152,8 @@ def run_task(
     pretrained_mode: str | None = None,
     seed: int | None = None,
     _interrupt: _Interrupt | None = None,
+    course_budget: bool = False,
+    prior_usage_ledger: str | os.PathLike[str] | None = None,
 ) -> dict[str, Any]:
     """Run one task to completion. Returns the final ``status.json`` content.
 
@@ -174,6 +176,8 @@ def run_task(
                    "num_cpus": num_cpus, "parallel": parallel, "keep_artifacts_top_k": keep_artifacts_top_k,
                    "pretrained_mode": pretrained_mode}
             cfg = build_config(config, cli_overrides=cli)
+            if course_budget:
+                apply_course_budget(cfg)
             formal = cfg["verification"]["runner"] == "bubblewrap"
             mask = cuda_mask()
             if mask is not None and cfg["resources"]["num_gpus"] > len(mask):
@@ -232,9 +236,11 @@ def run_task(
             tr = OpenAITransport(cfg["llm"]["base_url"], api_key, float(cfg["llm"]["request_timeout_seconds"]))
         gateway = LLMGateway(cfg["llm"], paths.llm_calls, tr, should_abort=should_abort, prompt_log_dir=prompt_dir, run_id=run_id)
 
-        cap=cfg["control"]["cost_cap"]
-        if not formal and cap["mode"]=="enforce" and cap["limit"]>0:
-            gateway.ledger.limit=cap["limit"]/cap["rate_to_cap_currency"]
+        cap = cfg["control"]["cost_cap"]
+        if (cfg["llm"]["course_tariff"] or not formal) and cap["mode"] == "enforce" and cap["limit"] > 0:
+            gateway.ledger.limit = cap["limit"] / cap["rate_to_cap_currency"]
+        if prior_usage_ledger is not None:
+            gateway.ledger.carry_spec_attempts(prior_usage_ledger)
         raw_desc = (task / "description.md").read_text(encoding="utf-8", errors="replace")
         spec = load_spec(task, paths.prepared)
         visible = paths.prepared
@@ -460,6 +466,7 @@ def _finalize(ctx: RunContext) -> dict[str, Any]:
     ledger=getattr(ctx.gateway,"ledger",None)
     if ledger and not ctx.flags.get("formal"):
         accounting = ledger.summary()
+        accounting.update(limit=ledger.limit, currency=ctx.cfg["llm"]["currency"])
         accounting.update(ctx.executor.utilization(ctx.process_start, time.monotonic()))
         with ctx.tree.lock:
             accounting["unfinished_nodes"] = [{"id":n.id,"kind":n.kind,"parent":n.parent.id,"rung":n.rung}
@@ -539,6 +546,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--task-dir", required=True)
     p.add_argument("--output-dir", required=True)
     p.add_argument("--config")
+    p.add_argument("--course-budget", action="store_true", help="Enforce the course RMB 19 task limit")
+    p.add_argument("--prior-usage-ledger", help="Completed course spec writer's operations.sqlite")
     p.add_argument("--time-limit-secs", type=int)
     p.add_argument("--max-steps", type=int)
     p.add_argument("--higher-is-better", type=_bool)
@@ -566,7 +575,7 @@ def main(argv: list[str] | None = None) -> int:
             task_dir=args.task_dir, output_dir=args.output_dir, config=args.config, time_limit_secs=args.time_limit_secs,
             max_steps=args.max_steps, higher_is_better=args.higher_is_better, num_gpus=args.num_gpus, num_cpus=args.num_cpus,
             parallel=args.parallel, keep_artifacts_top_k=args.keep_artifacts_top_k, pretrained_mode=args.pretrained_mode,
-            seed=args.seed, _interrupt=intr,
+            seed=args.seed, _interrupt=intr, course_budget=args.course_budget, prior_usage_ledger=args.prior_usage_ledger,
         )
     except InvalidInputError as exc:
         print(f"superagent: invalid input: {exc}", file=sys.stderr)

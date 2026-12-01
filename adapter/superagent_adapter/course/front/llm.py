@@ -39,10 +39,16 @@ def load_env():
     return names
 
 
-def core_llm_config(config_path=None):
+def course_config(config_path=None):
     ensure_core_importable()
-    from superagent.config import build_config
-    return build_config(config_path)['llm']
+    from superagent.config import apply_course_budget, build_config
+    config = build_config(config_path)
+    apply_course_budget(config)
+    return config
+
+
+def core_llm_config(config_path=None):
+    return course_config(config_path)['llm']
 
 
 class CoreModelWriter:
@@ -52,7 +58,8 @@ class CoreModelWriter:
         load_env()
         from superagent.llm.gateway import LLMGateway, OpenAITransport
 
-        llm = core_llm_config(config_path)
+        config = course_config(config_path)
+        llm = config['llm']
         key = os.environ.get(str(llm['api_key_env']), '')
         if not key:
             raise RuntimeError(f'环境变量 {llm["api_key_env"]} 没有设置（也可写在 .env 里）。')
@@ -63,6 +70,7 @@ class CoreModelWriter:
 
         transport = OpenAITransport(llm['base_url'], key, float(llm.get('request_timeout_seconds', 1200)))
         self.gateway = _JudgementGateway(llm, calls_log_path, transport)
+        self.gateway.ledger.limit = config['control']['cost_cap']['limit']
         self.model = llm['judgement']['model']
         self.base_url = llm['base_url']
         self.calls_log_path = Path(calls_log_path)

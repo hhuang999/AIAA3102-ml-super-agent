@@ -22,7 +22,7 @@ from .control.state import StepTiming, build_state
 from .errors import LLMUnavailableError
 from .llm.ledger import PermanentCall
 from .executor import ExecResult
-from .operators import GenOutcome, Operators
+from .operators import GenOutcome, Operators, is_course_baseline
 from .review import apply_policy, review
 from .scheduling import Dispatch, dispatch, synthesis_blocker, synthesis_conditions, synthesis_pending
 from .selection import elite_pick, explore_weight, select
@@ -131,6 +131,11 @@ class SearchController:
         s = ctx.cfg["search"]
         root = ctx.tree.root
         n_drafts = min(int(s["initial_drafts"]), int(ctx.cfg["run"]["max_steps"]))
+        baseline = ctx.task_dir / "baseline.py"
+        if ctx.task_spec and baseline.is_file() and is_course_baseline(baseline.read_text(encoding="utf-8")):
+            # Let the first measured result guide the next action on one training
+            # slot. Larger hosts can measure independent drafts together.
+            n_drafts = min(n_drafts, int(ctx.cfg["resources"]["parallel"]))
         with ctx.tree.lock:
             ctx.tree.search_start = time.monotonic()
         # Reserve the draft slots under the root first (cheap, no LLM call).
@@ -157,47 +162,49 @@ class SearchController:
                 rec_item.details["assigned_hypothesis"] = hyp
 
         stagger = float(ctx.cfg["execution"]["draft_launch_stagger_seconds"])
-        launched = 0
         last_launch: float | None = None
+        # Draft generation already consumes API time and a future node slot.
+        # Keep its reservation through execution so a fast baseline cannot
+        # schedule a follow-up using the slot of a slower initial draft.
+        with self._lock:
+            self._add_active(len(recs))
 
-        def launch(node: Node, rec: StepRecord) -> None:
-            nonlocal launched, last_launch
+        def launch(node: Node | None, rec: StepRecord) -> None:
+            nonlocal last_launch
+            if node is None:
+                with self._lock:
+                    self._add_active(-1)
+                return
             if last_launch is not None:
                 wait = stagger - (time.monotonic() - last_launch)
                 if wait > 0:
                     ctx.stop_event.wait(min(wait,max(0,ctx.time_left()-ctx.reserve)))
-            with self._lock:
-                self._add_active(1)
             self._pending_records[node.id] = rec
             self.queue.put(Task("run_draft", node, "initial"))
             last_launch = time.monotonic()
-            launched += 1
 
         if bool(s["concurrent_initial_drafts"]) and len(recs) > 1:
             with ThreadPoolExecutor(max_workers=len(recs), thread_name_prefix="draft") as pool:
                 futures = [pool.submit(self._write_initial_draft, rec) for rec in recs]
                 for fut in as_completed(futures):
                     node = fut.result()
-                    if node is not None:
-                        launch(node, recs[futures.index(fut)])
+                    launch(node, recs[futures.index(fut)])
         else:
             for k, rec in enumerate(recs):
                 node = self._write_initial_draft(rec)
-                if node is not None:
-                    launch(node, rec)
-                elif ctx.should_abort_generation() or ctx.llm_failure_streak >= LLM_FAILURE_STREAK_LIMIT:
+                launch(node, rec)
+                if node is None and (ctx.should_abort_generation() or ctx.llm_failure_streak >= LLM_FAILURE_STREAK_LIMIT):
+                    unstarted = len(recs) - k - 1
+                    with self._lock:
+                        self._add_active(-unstarted)
                     with ctx.tree.lock:  # give back the slots that will not be used
-                        root.pending_children = max(0, root.pending_children - (len(recs) - k - 1))
+                        root.pending_children = max(0, root.pending_children - unstarted)
                     break
 
-        extra = int(ctx.cfg["resources"]["parallel"]) - launched
-        for _ in range(max(0, extra)):
-            if not self._can_continue_locked_free():
-                break
-            with self._lock:
-                self._add_active(1)
-            self.queue.put(Task("search"))
         with self._lock:
+            while self.active < int(ctx.cfg["resources"]["parallel"]) and self._can_continue_locked_free():
+                self._add_active(1)
+                self.queue.put(Task("search"))
             self.starting = False
             if self.active == 0:
                 self.done.set()
@@ -395,7 +402,7 @@ class SearchController:
             if rec.reason in ("no_deliverable_action", "cost_warning", "cost_limit"):
                 ctx.stop_reason = ctx.stop_reason or rec.reason
                 ctx.stop_event.set()
-            else:
+            elif rec.reason != "validation_plateau":
                 ctx.stop_event.wait(.5)
             return None
         n=choice.parent
@@ -641,6 +648,11 @@ class SearchController:
 
     def _prerun(self, node: Node, rec: StepRecord) -> None:
         ctx = self.ctx
+        if rec.details.get("codegen") == "course_baseline":
+            rec.details["review"] = "bundled source matched"
+            if apply_policy(ctx, node):
+                rec.details["policy_violation"] = True
+            return
         try:
             outcome = review(ctx, node)
             rec.details["review_changed_code"] = outcome.changed

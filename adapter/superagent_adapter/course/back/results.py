@@ -7,7 +7,7 @@ CORE_FILES = (
     ('Core 运行日志', 'logs/superagent.log'),
     ('Core 模型调用记录', 'logs/llm_calls.jsonl'),
     ('Core 决策记录', 'logs/decisions.jsonl'),
-    ('Core 用量账单', 'logs/api_usage.html'),
+    ('课程费用与预留', 'logs/accounting.json'),
     ('Core 运行摘要', 'report/run_summary.md'),
 )
 
@@ -17,6 +17,7 @@ def result_files(run_dir, outcome):
     run = Path(run_dir).resolve()
     files = outcome.get('files') or {}
     rows = [('最终预测 CSV', files.get('predictions_csv')),
+            ('冻结模型推理脚本', files.get('predict_script')),
             ('最终选择说明', files.get('selection_json')),
             ('组合脚本', files.get('combine_script'))]
     rows += [('方案脚本', p) for p in files.get('solution_scripts') or []]

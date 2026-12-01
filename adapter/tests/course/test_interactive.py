@@ -83,6 +83,59 @@ def test_rule_spec_for_npy_uses_documented_names(tmp_path):
     assert spec['trusted_pickle'] is True
 
 
+def test_documented_macro_f1_uses_task_owned_labels(tmp_path):
+    import pandas as pd
+    from superagent.contract import load_spec
+    from sklearn.metrics import f1_score
+
+    folder = csv_folder(tmp_path / 'raw')
+    (folder / 'README.md').write_text('Report macro F1.', encoding='utf-8')
+    profile = scan_folder(folder)
+    spec, problems = build_spec(heuristic_draft(profile), profile)
+    assert not problems and spec['metric'] == 'f1_macro'
+    (tmp_path / 'spec.json').write_text(json.dumps(spec), encoding='utf-8')
+    task = tmp_path / 'task'
+    prepare_task(tmp_path / 'spec.json', folder, task, tmp_path / 'private')
+    contract = load_spec(task, task / 'data')
+    assert list(pd.read_csv(task / 'data/val_features.csv')) == ['id', 'score', 'text']
+    assert not (task / 'data/val.csv').exists()
+    assert 'validation_labels.csv' not in contract.prompt
+    for filename, ids in [('val_predictions.csv', contract.truth.index), ('predictions.csv', contract.test_ids)]:
+        pd.DataFrame({'id': ids, 'label': '0'}).to_csv(tmp_path / filename, index=False)
+    assert contract.grade(tmp_path) == pytest.approx(f1_score(contract.truth, ['0'] * 12, average='macro'))
+    assert contract.grade(tmp_path) != .5
+
+
+def test_rejects_unsupported_metric_and_swapped_test_split(tmp_path):
+    folder = csv_folder(tmp_path / 'raw')
+    (folder / 'README.md').write_text('Use ROC AUC.', encoding='utf-8')
+    profile = scan_folder(folder)
+    draft = heuristic_draft(profile)
+    draft.update(metric='accuracy', train_file='test.csv', test_file='train.csv')
+    _, problems = build_spec(draft, profile)
+    assert any('指标' in p for p in problems)
+    assert any('其他划分' in p for p in problems)
+
+
+@pytest.mark.parametrize('kind', ['csv', 'npy'])
+def test_unlabeled_test_keeps_all_ids_without_local_grade(tmp_path, kind):
+    if kind == 'csv':
+        folder = csv_folder(tmp_path / 'raw')
+        write_csv(folder / 'test.csv', ['score', 'text'], [{'score': 8, 'text': 'new input'}])
+    else:
+        folder = npy_folder(tmp_path / 'raw')
+        (folder / 'y_test.npy').unlink()
+    profile = scan_folder(folder, trusted_pickle=True)
+    spec, problems = build_spec(heuristic_draft(profile), profile)
+    assert not problems
+    (tmp_path / 'spec.json').write_text(json.dumps(spec), encoding='utf-8')
+    manifest = prepare_task(tmp_path / 'spec.json', folder, tmp_path / 'task', tmp_path / 'private')
+    assert manifest['private_labels_sha256'] is None
+    assert not (tmp_path / 'private/test_labels.csv').exists()
+    expected = manifest['task']['rows']['test']
+    assert len((tmp_path / 'task/data/sample_predictions.csv').read_text().splitlines()) == expected + 1
+
+
 def test_model_answer_is_checked_against_the_folder(tmp_path):
     profile = scan_folder(csv_folder(tmp_path / 'raw'))
     seen = {}
@@ -179,7 +232,7 @@ def test_interactive_default_flow_skips_resource_prompts(tmp_path):
         assert unwanted not in joined_prompts
     assert any('确认开始运行' in p for p in prompts)
     text = '\n'.join(said)
-    assert '预算策略' in text and '18' in text
+    assert '硬上限 ¥19 CNY' in text
 
 
 def test_interactive_customize_resources_on_c(tmp_path):

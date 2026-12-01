@@ -31,11 +31,19 @@ def publish(root, directory):
 
 
 def incumbent(ctx, node):
+    spec = getattr(ctx, "task_spec", None)
+    if spec and (getattr(node, "artifact_verification", None) or {}).get("passed"):
+        # If the final ensemble search times out, this already has the normal
+        # single-member layout, including a link to the retained verified model.
+        from .final import Candidate, build_final
+
+        candidate = Candidate(1, node.id, node.score, ctx.executor.run_dir(node.id) / "out", node.code)
+        build_final(ctx.paths.root, [candidate], spec.maximize, {"allow_ensemble": False}, spec=spec)
+        return
     dest = version(ctx.paths.root)
     shutil.copyfile(
         ctx.executor.run_dir(node.id) / "out/predictions.csv", dest / "predictions.csv"
     )
-    spec = getattr(ctx, "task_spec", None)
     atomic_write_json(
         dest / "source.json",
         {

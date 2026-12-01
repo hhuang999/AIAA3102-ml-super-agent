@@ -75,6 +75,24 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(json.loads(ledger)["prompt_tokens"], 42)
         self.assertNotIn("private-key", ledger)
 
+    def test_optional_writer_respects_existing_course_spend(self):
+        from superagent.config import build_config, dump_config
+        from superagent.llm.ledger import DeferredCall, Ledger
+        from superagent_adapter.course.back.report_llm import report_budget
+
+        run = self.out.parent / 'run'
+        logs = run / 'core' / 'logs'
+        ledger = Ledger(logs / 'operations.sqlite')
+        (logs / 'config_used.yaml').write_text(dump_config(build_config()), encoding='utf-8')
+        prior = ledger.begin(None, 'course_spec_writer', 'opening', 'synthetic', 18.999)
+        ledger.finish(prior, 18.999, None, 'received')
+        writer = make_chat_writer(base_url='https://example.invalid/v1', model='deepseek-flash',
+                                  api_key_env='TEST_REPORT_KEY', budget=report_budget(run, 'deepseek-flash'))
+        with patch.dict(os.environ, {'TEST_REPORT_KEY': 'fixture'}), patch('urllib.request.build_opener') as network:
+            with self.assertRaises(DeferredCall):
+                writer({})
+            network.assert_not_called()
+
     def test_real_schema_metadata_and_bounded_context(self):
         data = evidence()
         data["task"]["rows"] = {"train": 200, "val": 40, "test": 50}

@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 
 from .base import Controller, ControlLog, Decision
+from .patience import Patience, top_three_vote
 from .rules import CostCapRule
 from ..training import progress_available
 from ..scheduling import branch_plateau, synthesis_conditions
@@ -249,6 +250,7 @@ class AdaptiveController(Controller):
         self._once = set()
         self._cost_events = {}
         self._cost_curve = []
+        self.patience = Patience(self.policy["patience_fraction"])
         self.leases = set()
         self.scripts = set()
         self.active_shapes = {}
@@ -283,8 +285,22 @@ class AdaptiveController(Controller):
             "cost": round(capped, 6),
             "best_score": state.best_score,
         }
-        with self._lock:
+        if self.patience.fraction:
+            vote = top_three_vote(self.ctx, timing.node_id, state.nodes_total)
+            if vote is not None:
+                point["top_three_vote"] = vote
+        # choose() owns tree.lock through its capacity reservation.
+        with self.ctx.tree.lock, self._lock:
             self._cost_curve.append(point)
+            was_open = self.patience.closed is None
+            self.patience.observe(point, higher=state.higher_is_better, min_gain=self.ctx.cfg["search"]["min_gain"],
+                                  cost_limit=self.cost_rule.limit if self.cost_rule.enforced else 0,
+                                  time_limit=state.time_limit_secs, parallel=state.parallel)
+            just_closed = was_open and self.patience.closed is not None
+        if just_closed:
+            # Closing admission must not cancel generation, assessment or publication for existing workers.
+            self.ctx.stop_reason = self.ctx.stop_reason or "validation_plateau"
+            self.log.write("validation_plateau", self.patience.closed, state=state)
 
     def should_finish(self, state) -> Decision:
         rule = self.cost_rule
@@ -390,6 +406,8 @@ class AdaptiveController(Controller):
     def may_start_step(self, state):
         # The action-specific admission follows under the tree lock. Cheap promotions
         # can still fit when a full code change cannot.
+        if self.patience.closed:
+            return Decision(False, "validation_plateau", self.patience.closed)
         return Decision(state.usable_secs >= 2, "before_delivery_reserve")
 
     def step_limits(self, state):
@@ -422,6 +440,8 @@ class AdaptiveController(Controller):
 
     def choose(self, state, *, reserve=True):
         """Caller owns the tree lock until the selected child slot is reserved."""
+        if self.patience.closed:
+            return None, {"reason": "validation_plateau", **self.patience.closed}
         ctx = self.ctx
         tree = ctx.tree
         cfg = ctx.cfg

@@ -11,7 +11,9 @@ from ..errors import LLMUnavailableError
 from ..utils import new_id, now_iso
 
 NON_QUOTA_STATUSES = ("not_sent", "rate_limited", "overloaded")
-NO_BILLING_STATUSES = ("not_sent", "rate_limited", "overloaded", "http_rejected")
+# A 503 may come from a proxy after dispatch. Allow a retry, but retain the
+# first send's liability unless a provider receipt establishes its charge.
+NO_BILLING_STATUSES = ("not_sent", "rate_limited", "http_rejected")
 
 
 def fingerprint(value):
@@ -128,7 +130,19 @@ class Ledger:
             (event_type, now_iso(), attempt, json.dumps(payload, sort_keys=True)),
         )
 
-    def begin_request(self, op, role, call_id, sig, options):
+    def carry_spec_attempts(self, source):
+        """The course front end is finished. Carry its receipts and unknown liability forward."""
+        with self.db() as db:
+            db.execute("ATTACH DATABASE ? AS front", (Path(source).resolve(strict=True).as_uri() + "?mode=ro",))
+            db.execute("""INSERT INTO attempts SELECT * FROM front.attempts WHERE role='course_spec_writer'""")
+
+    def _check_room(self, db, reserve):
+        if self.limit is not None:
+            committed = db.execute("SELECT COALESCE(sum(COALESCE(cost,reserve)),0) FROM attempts").fetchone()[0]
+            if committed + reserve > self.limit:
+                raise DeferredCall("cost limit including in-flight and unknown usage")
+
+    def begin_request(self, op, role, call_id, sig, options, reserve):
         attempt = new_id()
         with self.db() as db:
             graph = db.execute("SELECT data FROM stages WHERE op=? AND name='normal_roles'", (op,)).fetchone()
@@ -151,9 +165,10 @@ class Ledger:
                 ).fetchone()
                 if first and first[0] != call_id:
                     raise PermanentCall("full_script_fallback_already_used")
+            self._check_room(db, reserve)
             db.execute(
-                "INSERT INTO attempts VALUES(?,?,?,?,?,'in_flight',0,NULL,NULL,?,NULL)",
-                (attempt, op, role, call_id, sig, time.time()),
+                "INSERT INTO attempts VALUES(?,?,?,?,?,'in_flight',?,NULL,NULL,?,NULL)",
+                (attempt, op, role, call_id, sig, reserve, time.time()),
             )
             self._event(db, attempt, "attempt_started", {
                 "operation_id": op, "logical_call_id": call_id, "role": role,
@@ -173,9 +188,13 @@ class Ledger:
             db.execute("UPDATE attempts SET usage=? WHERE id=?", (json.dumps(merged), attempt))
             self._event(db, attempt, "usage_received", merged)
 
-    def finish_request(self, attempt, status, reason, latency, **timing):
-        cost_val = 0.0 if status in NO_BILLING_STATUSES else None
+    def finish_request(self, attempt, status, reason, latency, *, price_receipt, **timing):
         with self.db() as db:
+            cost_val = 0.0 if status in NO_BILLING_STATUSES else None
+            if status == "received":
+                row = db.execute("SELECT usage FROM attempts WHERE id=?", (attempt,)).fetchone()
+                if row and row[0]:
+                    cost_val = price_receipt(json.loads(row[0]))
             if cost_val is not None:
                 db.execute("UPDATE attempts SET status=?,cost=?,finished=? WHERE id=? AND status='in_flight'",
                            (status, cost_val, time.time(), attempt))
@@ -226,11 +245,7 @@ class Ledger:
                 used = sum(1 for r in quota_roles if r == role)
                 if used and sends - roles >= self.extras:
                     raise DeferredCall("operation recovery budget exhausted")
-            committed = db.execute(
-                "SELECT COALESCE(sum(COALESCE(cost,reserve)),0) FROM attempts"
-            ).fetchone()[0]
-            if self.limit is not None and committed + reserve > self.limit:
-                raise DeferredCall("cost limit including in-flight and unknown usage")
+            self._check_room(db, reserve)
             db.execute(
                 "INSERT INTO attempts VALUES(?,?,?,?,?,'in_flight',?,NULL,NULL,?,NULL)",
                 (attempt, op, role, call_id, sig, reserve, time.time()),

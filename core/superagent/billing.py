@@ -48,6 +48,8 @@ _OFF_PEAK: dict[str, dict[str, Any]] = {
         "output": Decimal("13.5"),
     },
 }
+_COURSE = {**_OFF_PEAK["flash"], "cache": Decimal("1"), "tier": "course_fixed",
+           "source": "AIAA3102 instructor-confirmed fixed input/output card"}
 
 # Role or stage name -> short label on the usage pages.
 PART_LABELS: dict[str, str] = {
@@ -182,10 +184,10 @@ def _rate_public(rates: dict[str, Any]) -> dict[str, str]:
         "input": format(rates["input"], "f"),
         "cache": format(rates["cache"], "f"),
         "output": format(rates["output"], "f"),
-        "tier": "off_peak",
+        "tier": rates.get("tier", "off_peak"),
         "currency": "CNY",
         "unit": "RMB per 1,000,000 tokens",
-        "source": _PRICE_SOURCE,
+        "source": rates.get("source", _PRICE_SOURCE),
     }
 
 
@@ -229,7 +231,8 @@ def _call_from_row(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def snapshot_from_calls(calls: list[Mapping[str, Any]], *, task: str, project: str = PROJECT) -> dict[str, Any]:
+def snapshot_from_calls(calls: list[Mapping[str, Any]], *, task: str, project: str = PROJECT,
+                        course_tariff: bool = False) -> dict[str, Any]:
     """Build the usage document: totals, per-part ranking, and one-hour intervals."""
     history = [_call_from_row(row) for row in calls]
     by_model: dict[str, dict[str, int]] = {}
@@ -253,7 +256,8 @@ def snapshot_from_calls(calls: list[Mapping[str, Any]], *, task: str, project: s
         bucket["input_tokens"] += item["input_tokens"]
         bucket["output_tokens"] += item["output_tokens"]
         bucket["cache_tokens"] += item["cache_tokens"]
-        settled = cost_rmb(item["input_tokens"], item["output_tokens"], item["cache_tokens"], model)
+        card = _COURSE if course_tariff else rates_for(model)
+        settled = _cost_with_rates(item["input_tokens"], item["output_tokens"], item["cache_tokens"], card) if card else None
         if settled is None:
             unpriced = True
         else:
@@ -277,12 +281,12 @@ def snapshot_from_calls(calls: list[Mapping[str, Any]], *, task: str, project: s
     top_part = by_part[0] if by_part else None
     top_interval = max(by_interval, key=lambda row: row["total_tokens"]) if by_interval else None
     priced_models = [name for name in by_model if rates_for(name)]
-    card = rates_for(priced_models[0]) if priced_models else _OFF_PEAK["flash"]
+    card = _COURSE if course_tariff else (rates_for(priced_models[0]) if priced_models else _OFF_PEAK["flash"])
     return {
         "project": project,
         "task": task,
         "currency": "CNY",
-        "price_tier": "off_peak",
+        "price_tier": card.get("tier", "off_peak"),
         "input_tokens": total_in,
         "output_tokens": total_out,
         "cache_tokens": total_cache,
@@ -304,7 +308,8 @@ def snapshot_from_calls(calls: list[Mapping[str, Any]], *, task: str, project: s
         "note": (
             "input excludes cache hits. output includes reasoning tokens. "
             "Intervals are one hour, counted from the first call of this task. "
-            "Amounts are RMB at DeepSeek off-peak prices, the same card MLEvolve uses."
+            + ("Course accounting charges all input at RMB 1 and output at RMB 4 per million tokens."
+               if course_tariff else "Amounts are RMB at DeepSeek off-peak prices, the same card MLEvolve uses.")
         ),
     }
 
@@ -410,8 +415,9 @@ def _atomic_write(path: Path, text: str) -> None:
 class UsageLedger:
     """Append-only bill for one task. Reloads an existing file so a restarted run keeps its history."""
 
-    def __init__(self, log_dir: str | Path, task: str | None = None) -> None:
+    def __init__(self, log_dir: str | Path, task: str | None = None, *, course_tariff: bool = False) -> None:
         logs = Path(log_dir)
+        self.course_tariff = course_tariff
         self.json_path = logs / "api_usage.json"
         parent = logs.parent if logs.name == "logs" else logs
         self.html_path = parent / "api_usage.html"
@@ -433,9 +439,9 @@ class UsageLedger:
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
-            return snapshot_from_calls(self.calls, task=self.task, project=PROJECT)
+            return snapshot_from_calls(self.calls, task=self.task, project=PROJECT, course_tariff=self.course_tariff)
 
     def write(self) -> None:
-        data = snapshot_from_calls(self.calls, task=self.task, project=PROJECT)
+        data = snapshot_from_calls(self.calls, task=self.task, project=PROJECT, course_tariff=self.course_tariff)
         _atomic_write(self.json_path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
         _atomic_write(self.html_path, render_task_html(data))

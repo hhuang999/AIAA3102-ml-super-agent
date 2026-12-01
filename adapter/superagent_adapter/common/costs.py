@@ -10,8 +10,8 @@ The price table is a YAML file:
     embeddings:                   # embedding models: price per 1M tokens
       qwen3-embedding-0.6b: {per_million: 0.5}
 
-Output tokens include reasoning tokens. Non-billing statuses (not_sent, rate_limited, overloaded,
-http_rejected) and failed requests without token counts cost nothing.
+Output tokens include reasoning tokens. Requests without token counts contribute no known
+cost here. See the operations ledger for the retained liability of unresolved sends.
 """
 
 from __future__ import annotations
@@ -19,12 +19,40 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections import defaultdict
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Mapping
 
 import yaml
 
-NO_BILLING_STATUSES = frozenset({"not_sent", "rate_limited", "overloaded", "http_rejected"})
+NO_BILLING_STATUSES = frozenset({"not_sent", "rate_limited", "http_rejected"})
+
+
+def recompute_course(core_out: Path) -> dict[str, Any]:
+    """Audit all task stages using the instructor's fixed total-input/output card."""
+    path = (Path(core_out) / "logs" / "operations.sqlite").resolve(strict=True)
+    prompt = completion = unknown = 0
+    known = risk = 0.0
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as conn:
+        for status, cost, reserve, raw in conn.execute("SELECT status,cost,reserve,usage FROM attempts"):
+            if cost is None:
+                unknown += 1
+                risk += reserve
+                continue
+            known += cost
+            if status in NO_BILLING_STATUSES:
+                continue
+            usage = json.loads(raw) if raw else {}
+            pt = usage.get("prompt_tokens", usage.get("input_tokens"))
+            ct = usage.get("completion_tokens", usage.get("output_tokens"))
+            if type(pt) is not int or type(ct) is not int or min(pt, ct) < 0:
+                raise ValueError("settled course attempt lacks valid total input/output token counts")
+            prompt += pt
+            completion += ct
+    cost = (prompt + 4 * completion) / 1_000_000
+    return {"currency": "CNY", "prompt_tokens": prompt, "completion_tokens": completion,
+            "recomputed_cost": cost, "recorded_cost": round(known, 6), "matches": round(known, 6) == cost,
+            "unknown_or_inflight": unknown, "risk_reserve": round(risk, 6), "exposure": round(known + risk, 6)}
 
 
 def _rows(path: Path) -> list[dict[str, Any]]:

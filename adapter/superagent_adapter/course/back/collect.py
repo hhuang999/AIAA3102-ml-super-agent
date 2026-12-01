@@ -123,7 +123,8 @@ def collect_result(task_dir, private_dir, run_dir):
         if status['interface_version'] == '1.1':
             selected_result, artifacts, solution_mode = collect_core11(
                 core, destination, status, partial, task / m['prediction_template'],
-                m['task']['target'], m['task']['classes'])
+                m['task']['target'], m['task']['classes'], metric=m['task']['metric']['name'],
+                require_reload=launch['execution_kind'] == 'real_core' and 'task.yaml' in m['public_hashes'])
             if selected_result['source'] == 'best_partial':
                 issues.append('Finalization incomplete; preserved the validated best single solution as a partial result')
             if not artifacts:
@@ -184,7 +185,7 @@ def collect_result(task_dir, private_dir, run_dir):
                   'execution_kind':launch['execution_kind'], 'files_sha256':sealed}
     evidence = {'schema_version':'0.1', 'task':m['task'], 'policy':m['policy'], 'core_status':status,
                 'core_summary':summary, 'collection':collection, 'consistency':consistency,
-                'evaluation':{'status':'not_requested' if valid else 'unavailable','test_accuracy':None},
+                'evaluation':{'status':'not_requested' if valid and m['private_labels_sha256'] is not None else 'unavailable','test_accuracy':None},
                 'provenance':{'task_manifest_sha256':digest(private/'manifest.json'),
                               'launch_sha256':digest(run/'adapter/launch.json'),
                               'runtime_sha256':launch.get('runtime_sha256'), 'runtime_snapshot':runtime,
@@ -213,6 +214,8 @@ def evaluate_final(task_dir, private_dir, run_dir):
 
 def _evaluate_final_locked(task, private, run):
     m = verify_inputs(task, private)
+    if m['private_labels_sha256'] is None:
+        raise ValueError('This task has no private test labels; grade the frozen predictions externally')
     evidence = read_json(run / 'adapter/evidence.json')
     if evidence['evaluation']['status'] != 'not_requested':
         raise ValueError('Final score is already recorded; do not silently reevaluate')
@@ -235,7 +238,11 @@ def _evaluate_final_locked(task, private, run):
     marker = run / 'adapter/final-evaluation.json'
     if marker.exists() or marker.is_symlink():
         evaluation = read_json(inside_file(run / 'adapter', 'final-evaluation.json'))
+        metric = m['task']['metric']['name']
         if (not isinstance(evaluation, dict) or evaluation.get('status') != 'evaluated'
+                or evaluation.get('metric', 'accuracy') != metric
+                or not finite_number(evaluation.get('test_score', evaluation.get('test_accuracy')))
+                or not 0 <= evaluation.get('test_score', evaluation.get('test_accuracy')) <= 1
                 or any(evaluation.get(k) != v for k, v in binding.items())
                 or evaluation.get('selected_before_scoring') is not True
                 or type(evaluation.get('rows')) is not int or evaluation['rows'] <= 0
@@ -256,6 +263,15 @@ def _evaluate_final_locked(task, private, run):
         raise ValueError('Final label IDs differ from predictions')
     correct = sum(predictions[r['id']] == int(r[target]) for r in labels)
     evaluation = {'status':'evaluated', 'test_accuracy':correct/len(labels), 'correct':correct, **binding}
+    metric = m['task']['metric']['name']
+    score = evaluation['test_accuracy']
+    if metric != 'accuracy':
+        from sklearn.metrics import balanced_accuracy_score, f1_score
+        truth = [int(r[target]) for r in labels]
+        predicted = [predictions[r['id']] for r in labels]
+        score = (balanced_accuracy_score(truth, predicted) if metric == 'balanced_accuracy'
+                 else f1_score(truth, predicted, average=metric.removeprefix('f1_'), zero_division=0))
+    evaluation.update(metric=metric, test_score=float(score))
     evidence['evaluation'] = evaluation
     write_json(marker, evaluation)
     write_json(run / 'adapter/evidence.json', evidence)

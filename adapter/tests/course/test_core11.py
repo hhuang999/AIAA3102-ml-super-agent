@@ -326,6 +326,64 @@ class Core11OfflineTests(unittest.TestCase):
         self.assertIn('placeholder', copied.read_text(encoding='utf-8'))
 
     @unittest.skipIf(os.name == 'nt', 'Requires unprivileged Linux symlink support')
+    def test_published_vote_reloads_each_member_after_core_is_moved(self):
+        self.launch('ensemble')
+        core = self.run / 'core'
+        version = core / 'submissions/version-test'
+        version.parent.mkdir()
+        (core / 'final').rename(version)
+        (core / 'final').symlink_to(version.relative_to(core), target_is_directory=True)
+        meta = read_json(version / 'source.json')
+        # This fixture models a frozen one-integer classifier per member. Each
+        # inference must deserialize the member parameter and read fresh features.
+        code = """import argparse, csv, json, os
+from pathlib import Path
+from superagent import training
+assert Path(training.__file__).resolve().parents[1] == Path(os.environ['PYTHONPATH'])
+p = argparse.ArgumentParser()
+p.add_argument('--predict-only', action='store_true')
+for key in ('model-dir', 'data-dir', 'output-dir'):
+    p.add_argument('--' + key, type=Path)
+a = p.parse_args()
+assert a.predict_only and not (a.data_dir / 'train.csv').exists()
+weights = a.model_dir / 'member.json'
+assert len(training.digest(weights)) == 64
+k = json.loads(weights.read_text())
+for split, out in [('test.csv','predictions.csv'), ('val_features.csv','val_predictions.csv')]:
+    with (a.data_dir / split).open() as f, (a.output_dir / out).open('w', newline='') as dest:
+        writer = csv.writer(dest)
+        writer.writerow(['id','label'])
+        for i, row in enumerate(csv.DictReader(f)):
+            writer.writerow([row['id'], int(float(row['feature'])) ^ (i % 4 == k)])
+"""
+        for member in meta['members']:
+            folder = version / 'members' / member['dir']
+            (folder / 'solution.py').write_text(code, encoding='utf-8')
+            node = member['node_id']
+            model = core / 'runs' / node / 'out/model'
+            model.mkdir()
+            write_json(model / 'member.json', int(node.split('-')[-1]) - 1)
+            write_json(model / 'inference.json', {'version': 1, 'weight_files': ['member.json']})
+            (folder / 'artifacts').symlink_to(os.path.relpath(model, folder), target_is_directory=True)
+        (core / 'best/solution.py').write_text(code, encoding='utf-8')
+        evidence = self.collect()
+        self.assertTrue(evidence['collection']['valid_solution'], evidence['collection']['issues'])
+        package = self.run / 'delivery'
+        # The score and original training workspace cannot provide member outputs.
+        core.rename(self.root / 'old-core')
+        for path in (package / 'final/members').glob('*/predictions.csv'):
+            path.unlink()
+        data = self.root / 'fresh-input'
+        data.mkdir()
+        for source, destination in [('test.csv', 'test.csv'), ('test.csv', 'val_features.csv'),
+                                    ('sample_predictions.csv', 'sample_predictions.csv')]:
+            shutil.copyfile(self.task / 'data' / source, data / destination)
+        fresh = self.root / 'fresh-output'
+        subprocess.run([sys.executable, str(package / 'predict.py'), '--data-dir', str(data),
+                        '--output-dir', str(fresh)], check=True, cwd=self.root, env={**os.environ, 'PYTHONPATH': ''})
+        self.assertEqual((fresh / 'predictions.csv').read_bytes(), (package / 'predictions.csv').read_bytes())
+
+    @unittest.skipIf(os.name == 'nt', 'Requires unprivileged Linux symlink support')
     def test_outside_artifact_link_is_rejected(self):
         self.launch()
         outside = self.root / 'outside'

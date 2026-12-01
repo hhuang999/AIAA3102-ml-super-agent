@@ -43,6 +43,13 @@ def launch_core(task_dir, private_dir, run_dir, *, config=None, seed=42, command
     manifest = verify_inputs(task, private)
     command = list(command_prefix) if command_prefix is not None else [sys.executable, '-m', 'superagent.run']
     command += ['--task-dir', str(task), '--output-dir', str(run / 'core'), '--higher-is-better', 'true', '--seed', str(seed)]
+    if execution_kind == 'real_core':
+        command.append('--course-budget')
+        # In the UI a job owns task/, front/ and run/. The spec stage has
+        # finished before this launch, including any interactive regenerations.
+        prior = task.parent / 'front' / 'logs' / 'operations.sqlite'
+        if task.parent == run.parent and prior.exists():
+            command += ['--prior-usage-ledger', str(prior)]
     config_hash = None
     if config:
         config = Path(config).resolve(strict=True)

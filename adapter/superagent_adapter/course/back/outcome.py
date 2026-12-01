@@ -39,6 +39,7 @@ def _handoff_files(run, evidence):
             'launch_json': record('adapter/launch.json'), 'runtime_json': record('adapter/runtime.json'),
             'stdout_log': record('adapter/core.stdout.log'), 'stderr_log': record('adapter/core.stderr.log'),
             'predictions_csv': delivery('predictions.csv'),
+            'predict_script': delivery('predict.py'),
             'selection_json': delivery('final/source.json'),
             'solution_scripts': [path for rel in sorted(scripts) if (path := delivery(rel))],
             'model_artifact_dirs': [str(run / 'delivery' / rel) for rel in artifact_dirs],

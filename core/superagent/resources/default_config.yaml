@@ -31,6 +31,7 @@ verification:
   timeout_seconds: 300
 
 llm:
+  course_tariff: false             # Course adapter enables fixed 1/4 CNY pricing and the task cap.
   base_url: "https://api.deepseek.com"   # OpenAI-compatible endpoint.
   api_key_env: "DEEPSEEK_API_KEY"  # Name of the environment variable (or .env entry) holding the API key.
   currency: "CNY"                  # Currency of the prices below (used in logs and reports only).
@@ -252,6 +253,7 @@ control:
     initial_operation_cost: 0.10   # Whole generated operation before comparable priced samples (in llm.currency).
     max_rung: 3
     explore_every: 4
+    patience_fraction: 0.0         # Budget/time without a validation improvement before draining active workers; 0 disables.
   controller: "adaptive"              # adaptive | rules | static | <module>:<Class> (a subclass of superagent.control.Controller).
   time_allocation:                 # Splits the remaining time into steps of a planned size.
     mode: "enforce"                # off | observe | enforce

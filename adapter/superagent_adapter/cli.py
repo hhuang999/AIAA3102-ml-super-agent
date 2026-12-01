@@ -19,7 +19,7 @@ from pathlib import Path
 from .analysis import analyze, plot_timeline
 from .batch import run_plan
 from .common.core_runner import core_command, run_core
-from .common.costs import load_prices, recompute
+from .common.costs import load_prices, recompute, recompute_course
 from .common.task_dir import build_task_dir, check_isolation
 from .mlebench.grader import grade_all
 
@@ -68,7 +68,9 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--results", required=True, type=Path)
     c = sub.add_parser("cost", help="recompute the model cost of a run with a price table")
     c.add_argument("--core-output", required=True, type=Path)
-    c.add_argument("--prices", required=True, type=Path)
+    card = c.add_mutually_exclusive_group(required=True)
+    card.add_argument("--prices", type=Path)
+    card.add_argument("--course", action="store_true", help="audit the task ledger at fixed course prices")
     z = sub.add_parser("analyze", help="summarise a run (operators, selection modes, failures, usage, grades)")
     z.add_argument("--core-output", required=True, type=Path)
     z.add_argument("--grades", type=Path)
@@ -108,6 +110,10 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res["summary"], indent=2))
         return 0
     if a.cmd == "cost":
+        if a.course:
+            audit = recompute_course(a.core_output)
+            print(json.dumps(audit, indent=2))
+            return 0 if audit["matches"] else 1
         print(json.dumps(recompute(a.core_output, load_prices(a.prices)), indent=2))
         return 0
     if a.cmd == "analyze":

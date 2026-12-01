@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from .codegen import CodeGenerator, Extracted
@@ -22,6 +23,10 @@ log = logging.getLogger("superagent")
 
 CODEGEN_REPLY_CHARS = 2000
 REPAIR_ERROR_HEAD_CHARS = 200
+
+
+def is_course_baseline(code: str) -> bool:
+    return code == Path(__file__).with_name("course_baseline.py").read_text(encoding="utf-8")
 
 
 @dataclass
@@ -218,8 +223,12 @@ class Operators:
                 use = not ctx.flags.get("baseline_claimed")
                 ctx.flags["baseline_claimed"]=True
             if use:
-                node=self._new_node(node_id,"draft",root,"Execute the supplied task baseline.",baseline.read_text(encoding="utf-8"))
-                return GenOutcome(node,"draft",{"codegen":"supplied_baseline"})
+                code = baseline.read_text(encoding="utf-8")
+                bundled = is_course_baseline(code)
+                plan = ("Fit TF-IDF and a linear classifier for text fields, or ExtraTrees for a structured table."
+                        if bundled else "Execute the supplied task baseline.")
+                node = self._new_node(node_id, "draft", root, plan, code)
+                return GenOutcome(node, "draft", {"codegen": "course_baseline" if bundled else "supplied_baseline"})
         ledger = ctx.gateway.ledger if ctx.flags.get("formal") else None
         saved = ledger.get(node_id, "draft_inputs", "v1") if ledger else None
         if saved:

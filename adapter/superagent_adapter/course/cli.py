@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .back.collect import collect_result, evaluate_final
 from .back.outcome import blocked_outcome, write_outcome
-from .back.report_llm import make_chat_writer
+from .back.report_llm import make_chat_writer, report_budget
 from .back.reporting import generate_report
 from .common import read_json
 from .front.prepare import prepare_task
@@ -12,13 +12,14 @@ from .runner import launch_core, PreflightError
 from .runtime import preflight
 
 
-def report(evidence, directory, writer_config=None):
+def report(evidence, directory, writer_config=None, *, run_dir=None):
     writer, setup_error = None, None
     if writer_config:
         try:
             config = read_json(writer_config)
             # Real report calls must go through the team's configured provider/gateway.
-            writer = make_chat_writer(base_url=config['base_url'], model=config['model'],
+            budget = report_budget(run_dir, config['model']) if run_dir is not None else None
+            writer = make_chat_writer(base_url=config['base_url'], model=config['model'], budget=budget,
                                       api_key_env=config['api_key_env'], timeout=config.get('timeout',60))
         except (OSError, ValueError, KeyError, TypeError) as exc:
             setup_error = f'报告写作器配置不可用 ({type(exc).__name__})'
@@ -70,11 +71,11 @@ def main(argv=None):
             print(json.dumps({'preflight':exc.result,'outcome':blocked_outcome(exc.result)},ensure_ascii=False,indent=2))
             return 3
         result = collect_result(args.task_dir,args.private_dir,args.run_dir)
-        if args.evaluate_final and result['collection']['valid_solution']:
+        if args.evaluate_final and result['evaluation']['status'] == 'not_requested':
             result = evaluate_final(args.task_dir,args.private_dir,args.run_dir)
         if args.generate_report or args.report_writer_config:
             try:
-                report_result = report(result,Path(args.run_dir)/'report',args.report_writer_config)
+                report_result = report(result,Path(args.run_dir)/'report',args.report_writer_config,run_dir=args.run_dir)
                 result['outcome'] = write_outcome(args.run_dir,result,report_result=report_result)
             except (OSError, ValueError, TypeError) as exc:
                 result['outcome'] = write_outcome(args.run_dir,result,report_error=f'报告生成失败 ({type(exc).__name__})')
@@ -89,7 +90,7 @@ def main(argv=None):
     else:
         evidence = read_json(Path(args.run_dir)/'adapter/evidence.json')
         try:
-            result = report(evidence,args.output_dir,args.writer_config)
+            result = report(evidence,args.output_dir,args.writer_config,run_dir=args.run_dir)
         except (OSError, ValueError, TypeError) as exc:
             outcome = write_outcome(args.run_dir,evidence,report_error=f'报告生成失败 ({type(exc).__name__})')
             print(json.dumps({'outcome':outcome},ensure_ascii=False,indent=2))

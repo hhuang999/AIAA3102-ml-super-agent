@@ -161,7 +161,8 @@ def prepare_inputs(task, prepared, spec, root, *, profile_config):
             for name in ("train", "validation", "test")
         }
         val = raw["validation"]
-        truth_sources = [prepared / relative(val["path"])] if val["format"] == "csv" else list(prepared.glob(str(relative(val["glob"]))))
+        truth_root = task if val.get("location") == "task" else prepared
+        truth_sources = [truth_root / relative(val["path"])] if val["format"] == "csv" else list(prepared.glob(str(relative(val["glob"]))))
         reserved = [sample, "input_manifest.json"] + [path for bind in splits.values() for path in bind.paths]
         if len(reserved) != len(set(reserved)):
             raise ValueError("split and sample paths must be distinct")

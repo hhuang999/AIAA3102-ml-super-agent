@@ -73,7 +73,8 @@ def _load_api_usage(path: Path) -> dict[str, Any] | None:
         task = stored
     data["task"] = task
     if history and (not data.get("by_part") or not data.get("by_interval")):
-        rebuilt = snapshot_from_calls(history, task=task, project=project)
+        rebuilt = snapshot_from_calls(history, task=task, project=project,
+                                      course_tariff=data.get("price_tier") == "course_fixed")
         for key in ("by_part", "by_interval", "top_part", "top_interval", "total_tokens", "cost_rmb"):
             data[key] = rebuilt[key]
     elif not data.get("by_part") and data.get("by_kind"):

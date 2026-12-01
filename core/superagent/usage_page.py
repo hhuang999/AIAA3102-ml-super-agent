@@ -359,10 +359,11 @@ def render_board_html(tasks, selected=None):
     calls = int(data.get("calls") or 0)
     per_call = total_tokens / calls if calls else 0
     cache_share = float(data.get("cache_hit_rate") or 0)
+    price_label = "course fixed card" if data.get("price_tier") == "course_fixed" else "off-peak card"
     body = _head(f"{project} \u00b7 {task}" if project else task, headline, _picker(labels, keys[chosen]))
     body += f"""
 <section class="stats">
-  <div class="stat"><div class="k">settled cost</div><div class="v">\u00a5 {_money(cost)}</div><div class="h">off-peak card</div></div>
+  <div class="stat"><div class="k">settled cost</div><div class="v">\u00a5 {_money(cost)}</div><div class="h">{price_label}</div></div>
   <div class="stat"><div class="k">total tokens</div><div class="v">{_compact(total_tokens)}</div><div class="h">{total_tokens:,}</div></div>
   <div class="stat"><div class="k">calls</div><div class="v">{calls:,}</div><div class="h">about {_compact(int(per_call))} each</div></div>
   <div class="stat"><div class="k">cache hits</div><div class="v">{cache_share:.0f}%</div><div class="h">of prompt tokens</div></div>
@@ -382,7 +383,6 @@ def render_board_html(tasks, selected=None):
   <h2>per hour (from the first call)</h2>
   {_columns(hour_rows)}
 </section>
-<p class="note">reasoning tokens are already inside output. Flash off-peak: input 1 / cache 0.02 / output 4 RMB per
-million tokens. Updated {_esc(data.get('updated_at') or '')}.</p>
+<p class="note">{_esc(data.get('note') or '')} Updated {_esc(data.get('updated_at') or '')}.</p>
 """
     return _page(f"{project} \u00b7 {task}", body)

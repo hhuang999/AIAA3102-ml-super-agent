@@ -76,7 +76,7 @@ class TaskSpec:
 
     @property
     def maximize(self):
-        return self.metric == "accuracy"
+        return self.metric != "log_loss"
 
     def predictions(self, path, ids, *, ordered):
         f = frame(path)
@@ -110,12 +110,22 @@ class TaskSpec:
         val = self.predictions(
             output / "val_predictions.csv", self.truth.index, ordered=False
         )
+        return self.score_validation(val)
+
+    def score_validation(self, val):
+        """Apply the declared metric to validated predictions aligned to the truth index."""
         truth = self.truth.to_numpy()
-        if self.metric == "accuracy":
+        if self.maximize:
             labels = (
                 np.asarray(self.classes)[val.argmax(1)] if self.probability else val
             )
-            return float(np.mean(labels == truth))
+            if self.metric == "accuracy":
+                return float(np.mean(labels == truth))
+            from sklearn.metrics import balanced_accuracy_score, f1_score
+
+            if self.metric == "balanced_accuracy":
+                return float(balanced_accuracy_score(truth, labels))
+            return float(f1_score(truth, labels, average=self.metric.removeprefix("f1_"), zero_division=0))
         indices = pd.Index(self.classes).get_indexer(truth)
         return float(
             -np.log(np.clip(val[np.arange(len(indices)), indices], 1e-15, 1)).mean()
@@ -128,8 +138,8 @@ def load_spec(task: Path, prepared: Path):
         return None
     try:
         spec = yaml.safe_load(config.read_text(encoding="utf-8"))
-        if spec["version"] != 1 or spec["metric"] not in ("accuracy", "log_loss"):
-            raise ValueError("expected version 1 and accuracy or log_loss")
+        if spec["version"] != 1 or spec["metric"] not in ("accuracy", "log_loss", "balanced_accuracy", "f1_macro", "f1_weighted"):
+            raise ValueError("unsupported task contract version or classification metric")
         if not isinstance(spec["classes"], list) or any(
             not isinstance(v, (int, str)) for v in spec["classes"]
         ):
@@ -143,12 +153,14 @@ def load_spec(task: Path, prepared: Path):
         if (
             spec.get("encoding", "label") not in ("label", "probability")
             or (prob and cols[1:] != classes)
+            or (prob and spec["metric"] not in ("accuracy", "log_loss"))
             or (not prob and (len(cols) != 2 or spec["metric"] == "log_loss"))
         ):
             raise ValueError("sample columns incompatible with prediction encoding")
         val = spec["validation"]
         if val["format"] == "csv":
-            labels = frame(prepared / relative(val["path"])).set_index(val["id"])[val["label"]]
+            location = {"data": prepared, "task": task}[val.get("location", "data")]
+            labels = frame(location / relative(val["path"])).set_index(val["id"])[val["label"]]
         elif val["format"] == "tfrecord":
             pairs = []
             files = sorted(prepared.glob(str(relative(val["glob"]))))
@@ -189,7 +201,7 @@ def load_spec(task: Path, prepared: Path):
             raise ValueError("inference_inputs overlap")
         prompt = (
             "Authoritative classification contract:\n"
-            + json.dumps(spec, ensure_ascii=False)
+            + json.dumps({k: v for k, v in spec.items() if k != "validation" or val.get("location") != "task"}, ensure_ascii=False)
             + "\nEmit out/val_predictions.csv and out/predictions.csv with sample columns. "
             "Test IDs must follow sample order. For records without ID use relative/shard:zero_based_index."
             "\nThe agent scores validation predictions. In --predict-only mode read only the model package and "

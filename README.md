@@ -14,6 +14,22 @@ The repository has two independent projects:
 
 The adapter uses the agent only through its command line.
 
+## Course run
+
+From the repository root, use the existing server Python, API environment and pretrained cache.
+
+```bash
+bash adapter/scripts/course_ui.sh --folder "$DATASET" --workspace "$RUNS" \
+  --core-config core/configs/course_final_19cny.yaml --yes
+```
+
+The course profile enforces a task-wide RMB 19 ceiling. It fits a local first model,
+scores all candidates on the supplied validation IDs and checks that their saved weights
+reproduce the predictions. Search continues while a better single model or a complementary
+vote justifies more time and API spend. Each run collects its frozen model under
+`run/delivery/`. See the [course adapter instructions](adapter/README.md#interactive-page)
+for package inference and the paid smoke check.
+
 ## Data flow
 
 ```

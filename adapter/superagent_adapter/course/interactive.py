@@ -15,14 +15,16 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import threading
+from contextlib import closing
 
 from .back.collect import collect_result, evaluate_final
 from .back.outcome import write_outcome
 from .back.results import headline, result_files
 from .common import read_json, write_json
-from .front.llm import ADAPTER_DIR, CoreModelWriter, ensure_core_importable, load_env
+from .front.llm import ADAPTER_DIR, CoreModelWriter, course_config, ensure_core_importable, load_env
 from .front.prepare import prepare_task
 from .front.scan import data_files, scan_folder
 from .front.spec_writer import build_spec, heuristic_draft, llm_draft, spec_to_draft
@@ -84,9 +86,7 @@ def core_defaults(config_path):
 
 
 def core_cost_policy(config_path):
-    ensure_core_importable()
-    from superagent.config import build_config
-    cap = build_config(config_path)['control']['cost_cap']
+    cap = course_config(config_path)['control']['cost_cap']
     limit = float(cap['limit'])
     warn_fraction = float(cap['warn_fraction'])
     return {
@@ -121,7 +121,7 @@ def resolve_resources(args, defaults, *, detected_gpus=None, detected_cpus=None)
         chosen['num_gpus'] = max(0, int(given_gpus))
     else:
         default_gpus = int(defaults['num_gpus'])
-        chosen['num_gpus'] = min(default_gpus, detected_gpus) if detected_gpus > 0 else default_gpus
+        chosen['num_gpus'] = min(default_gpus, detected_gpus)
 
     given_parallel = getattr(args, 'parallel', None)
     if given_parallel is not None:
@@ -243,21 +243,23 @@ def ask_resources(page, args, defaults, *, base_defaults=None):
     return extra, chosen
 
 
-def _live_cost(calls_path):
+def _cost_snapshot(logs):
     try:
-        lines = calls_path.read_text(encoding='utf-8').splitlines()
-    except OSError:
+        path = (logs / 'operations.sqlite').resolve(strict=True)
+        with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=1)) as db:
+            return db.execute(
+                'SELECT COALESCE(SUM(cost),0), COALESCE(SUM(CASE WHEN cost IS NULL THEN reserve END),0) FROM attempts'
+            ).fetchone()
+    except (OSError, sqlite3.Error):
         return None
-    total = 0.0
-    for line in lines:
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        total += float(row.get('cost') or 0.0)
-    return total
+
+
+def _cost_note(logs):
+    snapshot = _cost_snapshot(logs)
+    if snapshot is None:
+        return ''
+    known, held = snapshot
+    return f'课程费用 ¥{known:.6f}' + (f'，未结算预留 ¥{held:.6f}' if held else '')
 
 
 def _new_cost_notices(control_path, seen):
@@ -295,7 +297,6 @@ def watch_status(page, status_path, stop):
     last = None
     seen_cost_events = set()
     logs_dir = status_path.parent / 'logs'
-    calls_path = logs_dir / 'llm_calls.jsonl'
     control_path = logs_dir / 'control.jsonl'
     while not stop.wait(STATUS_POLL_SECONDS):
         for notice in _new_cost_notices(control_path, seen_cost_events):
@@ -307,10 +308,10 @@ def watch_status(page, status_path, stop):
         view = (status.get('status'), status.get('num_nodes'), status.get('num_ok_nodes'), status.get('best_score'))
         if view != last:
             last = view
-            cost = _live_cost(calls_path)
-            cost_note = f'，累计费用 ¥{cost:.2f}' if cost else ''
+            cost_note = _cost_note(logs_dir)
             page.say(f'  已运行 {status.get("elapsed_secs", 0):.0f} 秒：方案 {view[1] or 0} 个，'
-                     f'成功 {view[2] or 0} 个，最佳验证分 {view[3]}{cost_note}')
+                     f'成功 {view[2] or 0} 个，最佳验证分 {view[3]}'
+                     + (f'，{cost_note}' if cost_note else ''))
 
 
 def run_core(page, task, private, run, args, extra, launcher):
@@ -327,6 +328,12 @@ def run_core(page, task, private, run, args, extra, launcher):
 def show_results(page, run, outcome):
     head = headline(outcome)
     page.say(head['summary'] or '')
+    cost = _cost_note(run / 'core' / 'logs')
+    if cost:
+        page.say(cost)
+    evaluation = outcome.get('evaluation', {})
+    if evaluation.get('test_score') is not None and evaluation.get('metric') != 'accuracy':
+        page.say(f'测试集 {evaluation["metric"]}：{evaluation["test_score"]:.4f}')
     if head['test_accuracy'] is not None:
         page.say(f'测试集 accuracy：{head["test_accuracy"]:.4f}（{head["correct"]}/{head["rows"]}）')
     for issue in head['issues']:
@@ -344,7 +351,7 @@ def build_parser():
     p.add_argument('--core-config', help='Core 配置文件；前端模型与 Core 运行共用')
     p.add_argument('--no-llm', action='store_true', help='只用规则生成规格')
     p.add_argument('--yes', action='store_true', help='全部采用默认值，不再询问')
-    p.add_argument('--no-evaluate', action='store_true', help='跑完后不计算测试集 accuracy')
+    p.add_argument('--no-evaluate', action='store_true', help='跑完后保持测试标签封存')
     p.add_argument('--trust-pickle', action='store_true', help='允许读取对象类型的 NPY')
     p.add_argument('--seed', type=int, default=42)
     for name, flag, label, _ in RESOURCE_OPTIONS:
@@ -398,7 +405,10 @@ def main(argv=None, *, ask=input, say=print, launcher=launch_core):
         page.say(f'准备失败：{exc}')
         return 3
     page.say(f'任务目录：{task}（{manifest["task"]["rows"]}）')
-    page.say(f'测试标签已封存：{private / "test_labels.csv"}')
+    if manifest['private_labels_sha256'] is not None:
+        page.say(f'测试标签已封存：{private / "test_labels.csv"}')
+    else:
+        page.say('测试集只含特征，将交付预测供外部评分。')
     check = preflight(task, private, run, config=args.core_config)
     for c in check['checks']:
         page.say(f'  {"通过" if c["ok"] else "未通过"}  {c["name"]}: {c["message"]}')
@@ -443,8 +453,9 @@ def main(argv=None, *, ask=input, say=print, launcher=launch_core):
 
     page.step(6, '收集结果')
     evidence = collect_result(task, private, run)
-    if evidence['collection']['valid_solution'] and not args.no_evaluate:
-        if page.confirm('用封存的测试标签计算 accuracy？', True):
+    if evidence['collection']['valid_solution'] and not args.no_evaluate and manifest['private_labels_sha256'] is not None:
+        metric = manifest['task']['metric']['name']
+        if page.confirm(f'用封存的测试标签计算 {metric}？', True):
             evidence = evaluate_final(task, private, run)
     outcome = write_outcome(run, evidence)
     show_results(page, run, outcome)
