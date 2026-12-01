@@ -1,13 +1,14 @@
 """Read a raw course folder into a small profile for writing its task spec.
 
-Only training and validation files contribute sample rows and label values. The test split
-contributes its header, row count and array shape, so held-out labels never reach the profile.
+Test CSV and NPY inputs contribute only structural information. Row-data sidecars contribute
+file metadata. Task instructions and selected fields from JSON metadata can enter the prompt.
 """
 from __future__ import annotations
 
 import csv
 import json
 from pathlib import Path
+import re
 
 SPLIT_WORDS = {
     'train': ('train',),
@@ -19,6 +20,15 @@ MAX_DOC_CHARS = 6000
 MAX_JSON_CHARS = 2000
 SAMPLE_ROWS = 3
 MAX_LABEL_VALUES = 50
+DOC_NAMES = {'readme', 'instruction', 'instructions', 'description', 'requirement', 'requirements',
+             'rubric', 'schema', 'dictionary', 'format', 'protocol', 'specification', 'guide'}
+ROW_NAMES = {'y', 'label', 'labels', 'target', 'targets', 'answer', 'answers', 'truth', 'groundtruth',
+             'gold', 'prediction', 'predictions', 'submission', 'submissions', 'outcomes', 'scores'}
+JSON_FIELDS = {'name', 'task', 'task_id', 'task_type', 'modality', 'objective', 'description', 'instructions',
+               'target', 'target_column', 'id_column', 'metric', 'primary_metric', 'secondary_metric',
+               'evaluation_metric', 'num_classes', 'n_num_features', 'n_cat_features',
+               'train_size', 'val_size', 'test_size', 'source'}
+JSON_LIST_FIELDS = {'classes', 'class_names', 'features', 'feature_names', 'feature_columns'}
 
 
 def split_of(name):
@@ -55,6 +65,9 @@ def _csv_profile(path, split):
         info['sample_rows'] = [{k: v[:120] for k, v in r.items()} for r in samples]
     if values is not None:
         info['low_cardinality_values'] = {c: v for c, v in values.items() if v is not None}
+        truncated = [c for c, counts in values.items() if counts is None]
+        if truncated:
+            info['high_cardinality_columns'] = truncated
     return info
 
 
@@ -67,11 +80,46 @@ def _npy_profile(path, split, trusted_pickle):
     info = {'shape': list(array.shape), 'dtype': str(array.dtype), 'needs_pickle': array.dtype == object}
     if split == 'train' and array.ndim == 2:
         info['sample_rows'] = [[str(v)[:60] for v in row] for row in array[:SAMPLE_ROWS]]
-    if split in ('train', 'val') and array.ndim == 1:
+    if split in ('train', 'val') and array.ndim == 1 and not array.dtype.hasobject:
         unique, counts = np.unique(array, return_counts=True)
         if len(unique) <= MAX_LABEL_VALUES:
             info['values'] = {str(u): int(c) for u, c in zip(unique, counts)}
+        else:
+            info['high_cardinality'] = True
     return info
+
+
+def _is_record_sidecar(path, split):
+    stem = re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', path.stem).lower()
+    words = set(re.findall(r'[a-z0-9]+', stem))
+    if words & DOC_NAMES:  # e.g. test_instructions.txt or label_dictionary.md
+        return False
+    return bool(split or words & ROW_NAMES)
+
+
+def _json_document(path):
+    """Expose task metadata without serializing row records or arrays of per-example labels."""
+    try:
+        obj = json.loads(path.read_text(encoding='utf-8-sig'))
+    except (UnicodeError, ValueError):
+        return None
+    if not isinstance(obj, dict):
+        return None
+    scalar = (str, int, float, bool)
+    doc = {}
+    # Keep a valid bounded JSON object even when there are thousands of feature names.
+    for key in dict.fromkeys(('primary_metric', 'metric', 'evaluation_metric', *obj)):
+        value = obj.get(key)
+        if key in JSON_FIELDS and isinstance(value, scalar):
+            value = value[:1000] if isinstance(value, str) else value
+        elif key in JSON_LIST_FIELDS and isinstance(value, list):
+            if len(value) > MAX_JSON_CHARS or not all(isinstance(v, scalar) for v in value):
+                continue
+        else:
+            continue
+        if len(json.dumps({**doc, key: value}, ensure_ascii=False)) <= MAX_JSON_CHARS:
+            doc[key] = value
+    return json.dumps(doc, ensure_ascii=False) if doc else None
 
 
 def scan_folder(folder, *, trusted_pickle=False):
@@ -93,15 +141,15 @@ def scan_folder(folder, *, trusted_pickle=False):
             entry.update(_npy_profile(path, entry['split'], trusted_pickle))
         elif suffix in DOC_SUFFIXES:
             entry['kind'] = 'doc'
-            docs[name] = path.read_text(encoding='utf-8', errors='replace')[:MAX_DOC_CHARS]
+            if not _is_record_sidecar(path, entry['split']):
+                with path.open(encoding='utf-8-sig', errors='replace') as stream:
+                    docs[name] = stream.read(MAX_DOC_CHARS)
         elif suffix == '.json':
             entry['kind'] = 'json'
-            text = path.read_text(encoding='utf-8', errors='replace')
-            try:
-                json.loads(text)
-                docs[name] = text[:MAX_JSON_CHARS]
-            except ValueError:
-                pass
+            if not _is_record_sidecar(path, entry['split']):
+                doc = _json_document(path)
+                if doc:
+                    docs[name] = doc
         else:
             entry['kind'] = 'other'
         files.append(entry)

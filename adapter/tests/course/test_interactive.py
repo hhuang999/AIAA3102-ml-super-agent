@@ -10,7 +10,7 @@ from superagent_adapter.course import interactive
 from superagent_adapter.course.common import read_json, write_csv
 from superagent_adapter.course.front.prepare import prepare_task
 from superagent_adapter.course.front.scan import scan_folder, split_of
-from superagent_adapter.course.front.spec_writer import build_spec, heuristic_draft, llm_draft
+from superagent_adapter.course.front.spec_writer import build_spec, heuristic_draft, llm_draft, llm_prompt
 from superagent_adapter.course.runner import launch_core
 from .test_core11 import FIXTURE11, offline_environment
 
@@ -58,6 +58,36 @@ def test_scan_reads_no_test_labels(tmp_path):
     assert next(f for f in npy_profile['files'] if f['name'] == 'y_train.npy')['values'] == {'0': 2, '1': 2}
 
 
+def test_record_sidecars_never_reach_spec_prompt_or_core_inputs(tmp_path):
+    from superagent.contract import load_spec
+
+    folder = csv_folder(tmp_path / 'raw')
+    marker = 'NONPUBLIC_ROW_8349'
+    (folder / '00_y_val.txt').write_text(marker, encoding='utf-8')
+    (folder / 'test_labels.json').write_text(json.dumps({'description': marker}), encoding='utf-8')
+    (folder / 'train_answers.md').write_text(marker, encoding='utf-8')
+    (folder / 'test.txt').write_text(marker, encoding='utf-8')
+    (folder / 'info.json').write_text(json.dumps({'num_classes': 2, 'test_labels': [marker],
+                                                 'records': [{'label': marker}]}), encoding='utf-8')
+    (folder / 'test_instructions.txt').write_text('Primary metric: balanced accuracy.', encoding='utf-8')
+    profile = scan_folder(folder)
+    assert 'test_labels.json' in {file['name'] for file in profile['files']}
+    assert json.loads(profile['docs']['info.json']) == {'num_classes': 2}
+    draft = heuristic_draft(profile)
+    prompt = llm_prompt(profile, draft)
+    assert marker not in prompt and 'Primary metric: balanced accuracy.' in prompt
+    spec, problems = build_spec(draft, profile)
+    assert not problems and spec['metric'] == 'balanced_accuracy'
+    (tmp_path / 'spec.json').write_text(json.dumps(spec), encoding='utf-8')
+    task = tmp_path / 'task'
+    prepare_task(tmp_path / 'spec.json', folder, task, tmp_path / 'private')
+    contract = load_spec(task, task / 'data')
+    assert marker not in contract.prompt
+    for path in task.rglob('*'):
+        if path.is_file():
+            assert marker.encode() not in path.read_bytes(), path
+
+
 def test_rule_spec_for_csv_with_id_column_prepares(tmp_path):
     folder = csv_folder(tmp_path / 'raw', with_id=True)
     profile = scan_folder(folder)
@@ -83,6 +113,57 @@ def test_rule_spec_for_npy_uses_documented_names(tmp_path):
     assert spec['trusted_pickle'] is True
 
 
+@pytest.mark.parametrize('kind', ['csv', 'npy'])
+@pytest.mark.parametrize('bad_label', [None, '1.5', 'NaN', ''])
+def test_confirmed_high_cardinality_target_uses_only_its_development_file(tmp_path, monkeypatch, kind, bad_label):
+    from superagent_adapter.course.front import spec_writer
+
+    raw = tmp_path / 'raw'
+    raw.mkdir()
+    many = list(range(50, -1, -1))
+    invalid = bad_label is not None
+    expected_split = 'val' if invalid else 'train'
+    values = {'train': [0, 1] if invalid else many, 'val': [*many, bad_label] if invalid else [53, 0, 52],
+              'test': [0, 1]}
+    for split, labels in values.items():
+        if kind == 'csv':
+            write_csv(raw / f'{split}.csv', ['x', 'label'],
+                      [{'x': i, 'label': y} for i, y in enumerate(labels)])
+        else:
+            np.save(raw / f'x_{split}.npy', np.arange(len(labels)).reshape(-1, 1))
+            np.save(raw / f'y_{split}.npy', np.array(labels))
+    profile = scan_folder(raw)
+    seen = []
+    read = spec_writer._read_label_values
+
+    def record(folder, filename, column):
+        seen.append((filename, column))
+        return read(folder, filename, column)
+
+    monkeypatch.setattr(spec_writer, '_read_label_values', record)
+    spec, problems = build_spec(heuristic_draft(profile), profile)
+    assert seen == ([(f'{expected_split}.csv', 'label')] if kind == 'csv' else [(f'y_{expected_split}.npy', None)])
+    if invalid:
+        assert any('不是整数' in p for p in problems)
+    else:
+        assert not problems and spec['classes'] == [*range(51), 52, 53]
+
+
+def test_small_profile_can_be_validated_without_the_source_folder(tmp_path):
+    profile = scan_folder(csv_folder(tmp_path / 'raw'))
+    del profile['folder']
+    spec, problems = build_spec(heuristic_draft(profile), profile)
+    assert not problems and spec['classes'] == [0, 1]
+
+
+def test_trusted_object_features_do_not_enable_pickled_label_arrays(tmp_path):
+    raw = npy_folder(tmp_path / 'raw')
+    np.save(raw / 'y_train.npy', np.array([*range(51), 'bad'], dtype=object))
+    profile = scan_folder(raw, trusted_pickle=True)
+    _, problems = build_spec(heuristic_draft(profile), profile)
+    assert any('y_train.npy' in p and '--trust-pickle' in p for p in problems)
+
+
 def test_documented_macro_f1_uses_task_owned_labels(tmp_path):
     import pandas as pd
     from superagent.contract import load_spec
@@ -104,6 +185,69 @@ def test_documented_macro_f1_uses_task_owned_labels(tmp_path):
         pd.DataFrame({'id': ids, 'label': '0'}).to_csv(tmp_path / filename, index=False)
     assert contract.grade(tmp_path) == pytest.approx(f1_score(contract.truth, ['0'] * 12, average='macro'))
     assert contract.grade(tmp_path) != .5
+
+
+def test_primary_metric_controls_rule_model_and_candidate_ranking(tmp_path):
+    import pandas as pd
+    from superagent.contract import load_spec
+
+    folder = csv_folder(tmp_path / 'raw')
+    (folder / 'README.md').write_text('**Primary metric:** macro-averaged F1-score. '
+                                      'Report accuracy as a secondary diagnostic.', encoding='utf-8')
+    labels = [0] * 8 + [1] * 2
+    write_csv(folder / 'val.csv', ['label', 'score', 'text'],
+              [{'label': label, 'score': i, 'text': str(i)} for i, label in enumerate(labels)])
+    profile = scan_folder(folder)
+    rules = heuristic_draft(profile)
+    model = llm_draft(profile, lambda *_: {'metric': 'accuracy'})
+    assert rules['metric'] == model['metric'] == 'f1_macro'
+    _, invalid = build_spec({**rules, 'metric': 'accuracy'}, profile)
+    assert any('指标' in problem for problem in invalid)
+    spec, problems = build_spec(model, profile)
+    assert not problems
+    (tmp_path / 'spec.json').write_text(json.dumps(spec), encoding='utf-8')
+    task = tmp_path / 'task'
+    prepare_task(tmp_path / 'spec.json', folder, task, tmp_path / 'private')
+    contract = load_spec(task, task / 'data')
+    pd.DataFrame({'id': contract.test_ids, 'label': 0}).to_csv(tmp_path / 'predictions.csv', index=False)
+    scores = []
+    for preds in ([0] * 10, [0] * 5 + [1] * 5):
+        pd.DataFrame({'id': contract.truth.index, 'label': preds}).to_csv(tmp_path / 'val_predictions.csv', index=False)
+        scores.append(contract.grade(tmp_path))
+    assert scores == pytest.approx([.4444444444, .6703296703])  # Accuracy would rank these 0.8 > 0.7.
+
+
+@pytest.mark.parametrize('primary', [
+    {'README.md': 'Primary metric: ROC AUC; accuracy is reported for context.'},
+    {'README.md': 'Primary metric: macro F1.', 'info.json': '{"primary_metric":"accuracy"}'},
+    {'README.md': 'Primary metric: macro F1 and accuracy.'},
+])
+def test_unknown_or_conflicting_primary_cannot_be_overridden(tmp_path, primary):
+    profile = scan_folder(csv_folder(tmp_path / 'raw'))
+    profile['docs'] = primary
+    draft = llm_draft(profile, lambda *_: {'metric': 'accuracy'})
+    for metric in (draft['metric'], 'accuracy', 'f1_macro'):
+        _, problems = build_spec({**draft, 'metric': metric}, profile)
+        assert any('指标' in problem for problem in problems)
+
+
+@pytest.mark.parametrize('docs', [
+    {'README.md': 'Report accuracy. F1-score (weighted) is the primary metric.'},
+    {'README.md': '- Official scoring metric: weighted F1 on the held-out test set (higher is better); '
+                  'diagnostic: accuracy.'},
+    {'info.json': '{"primary_metric":"f1_weighted","secondary_metric":"accuracy"}'},
+])
+def test_secondary_metric_can_precede_or_follow_the_declared_primary(tmp_path, docs):
+    profile = scan_folder(csv_folder(tmp_path / 'raw'))
+    profile['docs'] = docs
+    assert heuristic_draft(profile)['metric'] == 'f1_weighted'
+
+
+def test_historical_metric_mention_does_not_override_the_spec_writer(tmp_path):
+    profile = scan_folder(csv_folder(tmp_path / 'raw'))
+    profile['docs'] = {'README.md': 'The old task used accuracy as its primary metric. Report macro F1 here.'}
+    draft = llm_draft(profile, lambda *_: {'metric': 'f1_macro'})
+    assert build_spec(draft, profile)[1] == []
 
 
 def test_rejects_unsupported_metric_and_swapped_test_split(tmp_path):

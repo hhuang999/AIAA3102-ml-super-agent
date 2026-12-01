@@ -5,9 +5,12 @@ filled in or checked here against the folder, so a wrong proposal is reported, n
 """
 from __future__ import annotations
 
+import csv
+from itertools import chain
 import json
 import re
 
+from ..common import inside_file
 from .scan import SPLIT_WORDS, data_files
 
 LABEL_METRICS = ('accuracy', 'balanced_accuracy', 'f1_macro', 'f1_weighted')
@@ -68,9 +71,60 @@ def _objective(profile):
     return f'Classify rows of the {profile["name"]} dataset.'
 
 
+_PRIMARY_KEY = r'(?:primary|official|leaderboard)(?:\s+(?:evaluation|scoring))?\s+metric'
+_PRIMARY_FIELD = re.compile(
+    rf'(?:(?:the|our)\s+)?{_PRIMARY_KEY}\s*(?:[:=]|\bis\b)\s*(.+)'
+    rf'|(.+?)\s+is\s+(?:the|our)\s+{_PRIMARY_KEY}', re.I,
+)
+
+
+def _primary_name(value):
+    text = str(value).strip()
+    text = re.sub(r'\s*\(higher is better\)\s*$', '', text, flags=re.I)
+    text = re.sub(r'\s+on (?:the )?(?:held[- ]out |hidden )?(?:validation|test)(?: (?:set|split))?$',
+                  '', text, flags=re.I)
+    normalized = re.sub(r'[-_()\s]+', ' ', text.casefold()).strip()
+    f1 = re.fullmatch(r'(macro|weighted)(?: averaged)? f ?1(?: score)?'
+                      r'|f ?1(?: score)? (macro|weighted)(?: averaged)?', normalized)
+    if f1:
+        return 'f1_' + (f1[1] or f1[2])
+    if normalized in ('accuracy', 'classification accuracy', 'test accuracy'):
+        return 'accuracy'
+    if normalized == 'balanced accuracy':
+        return 'balanced_accuracy'
+    return str(value).strip()
+
+
+def _primary_metric(profile):
+    """Read explicit metric declarations, preserving conflicts and unknown metrics for validation."""
+    names = set()
+    for filename, doc in profile['docs'].items():
+        if filename.lower().endswith('.json'):
+            try:
+                obj = json.loads(doc)
+            except ValueError:  # The profile may contain only the beginning of a large metadata file.
+                continue
+            values = [obj['primary_metric']] if isinstance(obj, dict) and 'primary_metric' in obj else []
+        else:
+            values = []
+            for clause in re.split(r'[\n.;!?。；]', doc.replace('`', '').replace('*', '')):
+                match = _PRIMARY_FIELD.fullmatch(clause.strip().lstrip('-# '))
+                if match:
+                    # A second explicitly labelled field can occur on the same line.
+                    values.append(re.split(r'\s*[,(]\s*(?:secondary|diagnostic)\b', match[1] or match[2],
+                                           maxsplit=1, flags=re.I)[0])
+        names.update(_primary_name(value) for value in values)
+    if len(names) > 1:
+        return 'conflicting primary metrics: ' + ', '.join(sorted(names))
+    return next(iter(names), None)
+
+
 def _documented_metrics(profile):
     from superagent.metrics import extract_metric_hints
 
+    primary = _primary_metric(profile)
+    if primary is not None:
+        return {primary}
     docs = '\n'.join(profile['docs'].values())
     hints = extract_metric_hints(docs)
     # Some aliases cover both label and probability encodings.
@@ -166,6 +220,9 @@ def llm_draft(profile, ask):
         if value not in (None, '', []) or key in ('ignore_columns', 'train_labels', 'val_labels', 'test_labels'):
             merged[key] = value if value is not None else ([] if key == 'ignore_columns' else None)
     merged['task_id'] = _safe_id(merged.get('task_id') or profile['name'])
+    primary = _primary_metric(profile)
+    if primary is not None:
+        merged['metric'] = primary
     return merged
 
 
@@ -193,6 +250,22 @@ def _int_classes(values):
     return sorted(out)
 
 
+def _read_label_values(folder, filename, column):
+    path = inside_file(folder, filename)
+    if column is None:
+        import numpy as np
+        labels = np.load(path, mmap_mode='r', allow_pickle=False)
+        if labels.ndim != 1:
+            raise ValueError(f'Expected a one-dimensional label array: {filename}')
+        yield from (str(value) for value in labels)
+    else:
+        with path.open(encoding='utf-8-sig', newline='') as stream:
+            reader = csv.reader(stream)
+            index = next(reader, []).index(column)
+            for row in reader:
+                yield row[index] if len(row) > index else None
+
+
 def build_spec(draft, profile):
     """Return ``(spec, problems)``. An empty problem list means the spec matches the folder."""
     problems = []
@@ -207,7 +280,7 @@ def build_spec(draft, profile):
     spec['metric'] = draft.get('metric', 'accuracy')
     if spec['metric'] not in LABEL_METRICS or (hints and spec['metric'] not in hints):
         problems.append(f"题面指标 {sorted(hints)} 与支持的类别指标或所选指标 {spec['metric']!r} 不一致。")
-    splits, label_values = {}, []
+    splits, label_values, truncated_labels = {}, [], []
     for split in ('train', 'val', 'test'):
         file = draft.get(split + '_file')
         if not file or file not in names or names[file]['kind'] != fmt:
@@ -227,7 +300,12 @@ def build_spec(draft, profile):
                 if names[labels]['split'] not in (None, split):
                     problems.append(f'{split} 标签文件 {labels!r} 属于其他划分。')
                 if split != 'test':
+                    if names[labels].get('needs_pickle'):
+                        problems.append(f'{labels} 的标签数组需要 pickle 或文件不可读。请使用无需 pickle 的整数标签数组；'
+                                        '--trust-pickle 仅适用于特征。')
                     label_values += list((names[labels].get('values') or {}).keys())
+                    if names[labels].get('high_cardinality'):
+                        truncated_labels.append((labels, None))
         splits[split] = entry
     spec['splits'] = splits
     paths = [path for entry in splits.values() for path in entry.values()]
@@ -253,6 +331,8 @@ def build_spec(draft, profile):
                 problems.append(f'{entry["features"]} 的列与声明不一致：文件 {info["columns"]}')
             elif split != 'test':
                 label_values += list(info.get('low_cardinality_values', {}).get(spec['target'], {}).keys())
+                if spec['target'] in info.get('high_cardinality_columns', ()):
+                    truncated_labels.append((entry['features'], spec['target']))
         if 'id' in [spec['target'], *spec['feature_columns']]:
             problems.append('列名 id 会与生成的行号冲突，请把它放进 ignore_columns。')
     else:
@@ -264,7 +344,16 @@ def build_spec(draft, profile):
             problems.append(f'特征名数量 {len(spec["feature_columns"])} 与数组列数 {shape} 不一致。')
         if train and train.get('needs_pickle') and 'shape' not in train:
             problems.append('NPY 是对象数组，需要确认信任该文件后才能读取形状。')
-    classes = _int_classes(set(label_values)) if label_values else None
+    # Only inspect a full target after split ownership and the column declarations passed validation.
+    classes = _int_classes(label_values)
+    if not problems and classes is not None and truncated_labels:
+        try:
+            exact = (_read_label_values(profile['folder'], file, column) for file, column in truncated_labels)
+            classes = _int_classes(chain(classes, chain.from_iterable(exact)))
+        except (KeyError, OSError, ValueError, csv.Error) as exc:
+            problems.append(f'无法读取训练或验证标签列：{exc}')
+            classes = None
+    classes = classes or None
     if classes is None:
         problems.append('训练或验证标签不是整数类别，当前课程入口需要整数类别。')
     elif len(classes) < 2:
