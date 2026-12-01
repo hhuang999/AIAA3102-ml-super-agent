@@ -266,6 +266,12 @@ def apply_retention(ctx: RunContext, top: list[Node]) -> None:
 def after_assessment_files(ctx: RunContext, n: Node) -> None:
     """Run-directory housekeeping right after a node is assessed."""
     out = ctx.executor.run_dir(n.id) / "out"
+    if n.is_failed:
+        # A failed trial has no promotion path. Its diagnostic logs and any
+        # retained weights for predict-only repair are separate from optimizer state.
+        shutil.rmtree(out.parent / "checkpoints", ignore_errors=True)
+        if n.checkpoint:
+            n.checkpoint["can_continue"] = False
     if n.is_failed and n.id != ctx.flags.get("repairable_id"):
         shutil.rmtree(out, ignore_errors=True)
         n.has_artifacts = False

@@ -28,6 +28,42 @@ def inputs(table, numeric):
     return table
 
 
+def feature_columns(features):
+    numeric, categorical, text = [], [], []
+    for col in features:
+        values = features[col].str.strip()
+        nonempty = values[values != ""]
+        numbers = pd.to_numeric(nonempty, errors="coerce")
+        if len(nonempty) and (numbers.notna().all() or
+                              (numbers.notna().mean() >= 0.95 and numbers.nunique() >= 8)):
+            numeric.append(col)
+        elif len(nonempty) and nonempty.nunique() >= min(64, max(2, 0.2 * len(nonempty))) and (
+            nonempty.str.len().mean() >= 24 or nonempty.str.contains(r"[^\W\d_]+\s+[^\W\d_]+").mean() >= 0.5
+        ):
+            text.append(col)
+        else:
+            categorical.append(col)
+    return numeric, categorical, text
+
+
+def fit_estimator(features, labels, numeric, categorical, text):
+    transforms = [
+        (f"text{i}", TfidfVectorizer(analyzer="char", ngram_range=(1, 4),
+                                    max_features=40_000, sublinear_tf=True), col)
+        for i, col in enumerate(text)
+    ]
+    if numeric:
+        transforms.append(("numeric", make_pipeline(SimpleImputer(strategy="median", keep_empty_features=True),
+                                                     StandardScaler()), numeric))
+    if categorical:
+        transforms.append(("categorical", OneHotEncoder(handle_unknown="ignore"), categorical))
+    estimator = (LogisticRegression(max_iter=400, random_state=42) if text else
+                 ExtraTreesClassifier(n_estimators=96, min_samples_leaf=2 if len(labels) >= 100 else 1,
+                                      n_jobs=1, random_state=42))
+    model = make_pipeline(ColumnTransformer(transforms, sparse_threshold=1.0), estimator)
+    return model.fit(features, labels)
+
+
 def fit(data, model_dir):
     train = read_table(data / "train.csv")
     sample = pd.read_csv(data / "sample_predictions.csv", nrows=0)
@@ -36,29 +72,13 @@ def fit(data, model_dir):
         small = train.sample(min(256, len(train)), random_state=42)
         train = pd.concat([train.drop_duplicates(target), small]).drop_duplicates(identifier)
     features = train.drop(columns=[identifier, target])
-    numeric, categorical, transforms = [], [], []
-    for col in features:
-        nonempty = features.loc[features[col] != "", col]
-        if len(nonempty) and pd.to_numeric(nonempty, errors="coerce").notna().all():
-            numeric.append(col)
-        elif len(nonempty) and nonempty.str.len().mean() >= 24 and nonempty.nunique() > 0.2 * len(nonempty):
-            # A separate vocabulary per field preserves order in multiple-text tasks.
-            transforms.append((f"text{len(transforms)}", TfidfVectorizer(
-                analyzer="char", ngram_range=(1, 4), max_features=40_000, sublinear_tf=True,
-            ), col))
-        else:
-            categorical.append(col)
-    has_text = bool(transforms)
-    if numeric:
-        transforms.append(("numeric", make_pipeline(SimpleImputer(strategy="median", keep_empty_features=True),
-                                                     StandardScaler()), numeric))
-    if categorical:
-        transforms.append(("categorical", OneHotEncoder(handle_unknown="ignore"), categorical))
-    estimator = (LogisticRegression(max_iter=400, random_state=42) if has_text else
-                 ExtraTreesClassifier(n_estimators=96, min_samples_leaf=2 if len(train) >= 100 else 1,
-                                      n_jobs=1, random_state=42))
-    model = make_pipeline(ColumnTransformer(transforms, sparse_threshold=1.0), estimator)
-    model.fit(inputs(features, numeric), train[target])
+    numeric, categorical, text = feature_columns(features)
+    if train[target].nunique() == 1:
+        from sklearn.dummy import DummyClassifier
+
+        model = DummyClassifier(strategy="most_frequent").fit(features, train[target])
+    else:
+        model = fit_estimator(inputs(features, numeric), train[target], numeric, categorical, text)
     model_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump((model, numeric, identifier, target), model_dir / "model.joblib", compress=1)
     (model_dir / "inference.json").write_text(

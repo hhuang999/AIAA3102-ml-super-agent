@@ -21,6 +21,7 @@ class StepTiming:
     ok: bool
     step_seconds: float
     exec_seconds: float | None
+    local_recipe: str | None = None
 
     @property
     def other_seconds(self) -> float:

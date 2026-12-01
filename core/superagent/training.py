@@ -114,6 +114,10 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def _payload_name(name):
+    return isinstance(name, str) and len(name) == 64 and all(c in "0123456789abcdef" for c in name)
+
+
 def checkpoint(directory, signature, *, verify=True):
     meta = Path(directory) / "checkpoint.json"
     if not meta.exists():
@@ -141,11 +145,7 @@ def checkpoint(directory, signature, *, verify=True):
     if record["signature"] != signature:
         raise ValueError("checkpoint does not match task, code, seed or weights")
     name = record.get("sha256")
-    if (
-        not isinstance(name, str)
-        or len(name) != 64
-        or any(c not in "0123456789abcdef" for c in name)
-    ):
+    if not _payload_name(name):
         raise ValueError("invalid checkpoint hash")
     path = meta.parent / name
     if path.is_symlink() or not path.is_file() or (verify and digest(path) != name):
@@ -199,28 +199,48 @@ def save_checkpoint(
         )
     directory = Path(os.environ["SUPERAGENT_CHECKPOINT_DIR"])
     directory.mkdir(parents=True, exist_ok=True)
-    name = digest(payload)
-    dest = directory / name
-    if not dest.exists():
-        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as tmp:
-            with Path(payload).open("rb") as f:
-                shutil.copyfileobj(f, tmp)
-            tmp.flush()
-            os.fsync(tmp.fileno())
-        os.replace(tmp.name, dest)
-    atomic_write_json(
-        directory / "checkpoint.json",
-        dict(
-            signature=os.environ["SUPERAGENT_TRIAL_SIGNATURE"],
-            sha256=name,
-            epoch=epoch,
-            next_seconds=next_seconds,
-            delivery_seconds=delivery_seconds,
-            can_continue=bool(can_continue),
-            rung=int(os.environ["SUPERAGENT_RUNG"]),
-            progress=progress,
-        ),
+    record = dict(
+        signature=os.environ["SUPERAGENT_TRIAL_SIGNATURE"],
+        epoch=epoch,
+        next_seconds=next_seconds,
+        delivery_seconds=delivery_seconds,
+        can_continue=bool(can_continue),
+        rung=int(os.environ["SUPERAGENT_RUNG"]),
+        progress=progress,
     )
+    _commit_checkpoint(directory, payload, record)
+
+
+def _commit_checkpoint(directory, payload, record):
+    """Each trial owns a directory. Promotions read it after its writer has finished."""
+    from filelock import FileLock
+
+    with FileLock(directory / ".checkpoint.lock"):
+        # A fixed staging path also reclaims an unfinished copy after process termination.
+        stage = directory / ".checkpoint.pending"
+        stage.unlink(missing_ok=True)
+        try:
+            with Path(payload).open("rb") as source, stage.open("xb") as output:
+                shutil.copyfileobj(source, output)
+                output.flush()
+                os.fsync(output.fileno())
+            name = digest(stage)
+            dest = directory / name
+            created = not dest.exists()
+            os.replace(stage, dest)
+            try:
+                atomic_write_json(directory / "checkpoint.json", {**record, "sha256": name})
+            except Exception:
+                if created:
+                    dest.unlink(missing_ok=True)
+                raise
+            # The manifest is the sole resume pointer. Older helpers and interrupted
+            # writes can leave extra content-addressed blobs in this private directory.
+            for entry in directory.iterdir():
+                if entry.name != name and _payload_name(entry.name) and entry.is_file():
+                    entry.unlink()
+        finally:
+            stage.unlink(missing_ok=True)
 
 
 def resume_path():

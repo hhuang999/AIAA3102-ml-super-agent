@@ -54,11 +54,13 @@ class Offer:
     execution: float
     value: float
     fee: float = 0.0
+    course_recipe: str | None = None
 
     def record(self):
         return dict(
             parent=self.parent.id,
             action=self.action,
+            course_recipe=self.course_recipe,
             reason=self.reason,
             parent_score=self.parent.score,
             parent_gain=self.parent.parent_gain,
@@ -349,12 +351,12 @@ class AdaptiveController(Controller):
             2 * pub_max,
         )
 
-    def estimate(self, kind, state, parent=None):
+    def estimate(self, kind, state, parent=None, *, local=False):
         cfg = self.policy
         samples = [
             s
             for s in state.step_timings
-            if s.kind == kind and s.exec_seconds is not None
+            if s.kind == kind and s.exec_seconds is not None and bool(s.local_recipe) == local
         ]
         # A cheap supplied draft is not an observation of planning and patching.
         q = (
@@ -372,10 +374,12 @@ class AdaptiveController(Controller):
         overhead = min(
             float(cfg["initial_other_seconds"]), max(2, state.time_limit_secs * 0.04)
         )
+        if local:
+            overhead = 0.0
         whole = [s.step_seconds for s in samples[-24:] if s.ok]
         with self.ctx.tree.lock:
             censored_recent = list(self.censored[-16:])
-        censored_exec = [t for action, t in censored_recent if action == kind]
+        censored_exec = [t for action, t in censored_recent if action == kind and not local]
         lower = censored_exec + [
             s.step_seconds for s in samples[-24:] if not s.ok
         ]
@@ -474,26 +478,27 @@ class AdaptiveController(Controller):
             account and account["known_cost"] + account["risk_reserve"] >= ledger.limit
         )
 
-        def add(n, kind, reason, score):
+        def add(n, kind, reason, score, recipe=None):
             if (n.id, kind) in self.leases or (n.id, kind) in self.exhausted:
                 return
-            if kind != "promote" and (
+            free = kind == "promote" or recipe is not None
+            if not free and (
                 cooling or money_blocked or getattr(g, "endpoint_failure", None)
             ):
                 return
-            need, run = self.estimate(kind, state, n)
-            sample = [s for s in state.step_timings if s.kind == kind][-20:]
+            need, run = self.estimate(kind, state, n, local=recipe is not None)
+            sample = [s for s in state.step_timings if s.kind == kind and bool(s.local_recipe) == bool(recipe)][-20:]
             prob = (1 + sum(s.ok for s in sample)) / (2 + len(sample))
             # Estimate whole operations for selection. Per-send SQLite reservations
             # remain authoritative if two workers compete for the same balance.
             fees = [
                 charges[t.node_id]
                 for t in recent
-                if t.kind == kind and t.node_id in charges
+                if t.kind == kind and t.node_id in charges and not t.local_recipe
             ]
             fee = (
                 0.0
-                if kind == "promote"
+                if free
                 else (
                     quantile(fees, 0.8)
                     if fees
@@ -509,6 +514,7 @@ class AdaptiveController(Controller):
                 run,
                 score * prob / (max(need, 1) * pressure),
                 fee,
+                recipe,
             )
             (
                 offers
@@ -520,7 +526,10 @@ class AdaptiveController(Controller):
         root = tree.root
         drafts = sum(n.kind == "draft" for n in root.children) + root.pending_children
         if drafts < cfg["search"]["max_drafts"]:
-            add(root, "draft", "test a different root approach", 0.7 / (1 + drafts))
+            claimed = ctx.flags.get("course_drafts_claimed", set()) | ctx.flags.get("initial_course_drafts", set())
+            recipe = next((r for r in ctx.flags.get("course_draft_recipes", ()) if r not in claimed), None)
+            reason = f"measure local {recipe} against completed candidates" if recipe else "test a different root approach"
+            add(root, "draft", reason, 0.7 / (1 + drafts), recipe)
         if synthesis_conditions(tree, cfg, ctx.progress()):
             add(
                 root,

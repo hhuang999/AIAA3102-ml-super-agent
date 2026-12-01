@@ -5,6 +5,45 @@ from test_contract_pipeline import create
 from superagent.contract import load_spec
 
 
+def test_checkpoint_replacement_preserves_last_commit_and_reclaims_space(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from superagent import training
+
+    directory = tmp_path / "checkpoints"
+    monkeypatch.setenv("SUPERAGENT_CHECKPOINT_DIR", str(directory))
+    monkeypatch.setenv("SUPERAGENT_TRIAL_SIGNATURE", "trial")
+    monkeypatch.setenv("SUPERAGENT_RUNG", "0")
+    monkeypatch.delenv("SUPERAGENT_SMOKE", raising=False)
+
+    def save(i):
+        payload = tmp_path / f"epoch{i}"
+        payload.write_bytes(bytes([i]) * 1024)
+        training.save_checkpoint(payload, epoch=i, next_seconds=1, delivery_seconds=1)
+
+    save(1)
+    previous = checkpoint(directory, "trial")
+
+    def disk_full(*args):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(training, "atomic_write_json", disk_full)
+        with pytest.raises(OSError, match="disk full"):
+            save(2)
+    assert checkpoint(directory, "trial") == previous
+    assert not (directory / ".checkpoint.pending").exists()
+    assert [p.name for p in directory.iterdir() if len(p.name) == 64] == [previous["sha256"]]
+    note = directory / "trainer.log"
+    note.touch()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(save, range(3, 9)))
+    record = checkpoint(directory, "trial")
+    blobs = [p for p in directory.iterdir() if len(p.name) == 64]
+    assert len(blobs) == 1 and blobs[0].name == record["sha256"]
+    assert blobs[0].read_bytes() == (tmp_path / f"epoch{record['epoch']}").read_bytes()
+    assert note.exists()
+
+
 def test_two_real_subprocess_rungs_and_stale_checkpoint(tmp_path):
     task = tmp_path / "task"
     create(task)

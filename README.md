@@ -23,10 +23,14 @@ bash adapter/scripts/course_ui.sh --folder "$DATASET" --workspace "$RUNS" \
   --core-config core/configs/course_final_19cny.yaml --yes
 ```
 
-The course profile enforces a task-wide RMB 19 ceiling. It fits a local first model,
-scores all candidates on the supplied validation IDs and checks that their saved weights
-reproduce the predictions. Search continues while a better single model or a complementary
-vote justifies more time and API spend. Each run collects its frozen model under
+The course profile enforces a task-wide RMB 19 ceiling. It starts with a local classifier
+and can try histogram boosting on structured fields or a shared-vocabulary classifier
+for binary tasks with two text fields. The controller accounts for local and API-generated
+drafts separately. Core scores the candidates on the supplied validation IDs and checks
+that their saved weights reproduce the predictions. For course label submissions, each
+validation half ranks the trials used to predict the other half. A fixed top-three vote
+must beat the single model on those pooled predictions and on the retained models'
+full validation predictions. Each run collects its frozen model under
 `run/delivery/`. See the [course adapter instructions](adapter/README.md#interactive-page)
 for package inference and the paid smoke check.
 

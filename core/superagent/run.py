@@ -492,10 +492,23 @@ def latest_receipt_id(path):
 
 
 def _write_final(ctx: RunContext) -> dict[str, Any]:
-    from .final import Candidate, build_final
+    from .final import Candidate, ValidationPool, build_final
 
+    validation_pool = None
     with ctx.tree.lock:
         top = list(ctx.tree.top_list)
+        if (ctx.task_spec is not None and not ctx.task_spec.probability and ctx.cfg["llm"]["course_tariff"]
+                and ctx.cfg["final"]["crossfit_course_vote"]):
+            verified = [n for n in ctx.tree.ok_nodes() if (n.artifact_verification or {}).get("passed")]
+            validation_pool = ValidationPool(
+                [(n.id, n.branch_id, ctx.executor.run_dir(n.id) / "out/val_predictions.csv") for n in verified],
+                ctx.cfg["search"]["top_per_branch"],
+            )
+            # Retired weights remain useful for evaluating the ranking rule on a
+            # fold. Deployment needs the actual verified package on disk.
+            verified_ids = {n.id for n in verified}
+            top = [n for n in top if n.id in verified_ids and n.has_artifacts
+                   and (ctx.executor.run_dir(n.id) / "out/model/inference.json").is_file()]
     limit = int(ctx.cfg["ensemble"]["max_candidates"])
     cands = [Candidate(rank=i, node_id=n.id, score=float(n.score), out_dir=ctx.executor.run_dir(n.id) / "out", code=n.code)
              for i, n in enumerate(top[:limit], 1) if n.score is not None]
@@ -505,7 +518,8 @@ def _write_final(ctx: RunContext) -> dict[str, Any]:
         # The child only switches final/ after completing the entire artifact.
         proc=multiprocessing.get_context("spawn").Process(target=build_final,
             args=(ctx.paths.root,cands,ctx.direction.higher_is_better,ctx.cfg["final"]),
-            kwargs={"spec":ctx.task_spec,"deadline":ctx.deadline,"task_desc":ctx.task_desc})
+            kwargs={"spec":ctx.task_spec,"deadline":ctx.deadline,"task_desc":ctx.task_desc,
+                    "validation_pool": validation_pool})
         if ctx.time_left()>1 and cands:
             proc.start()
             proc.join(timeout=max(0,ctx.time_left()-.25))
@@ -516,7 +530,8 @@ def _write_final(ctx: RunContext) -> dict[str, Any]:
                 log.warning("ensemble worker exited with code %s; keeping published result",proc.exitcode)
         info=latest(ctx.paths.root) or {"available":False}
     else:
-        info = build_final(ctx.paths.root, cands, ctx.direction.higher_is_better, ctx.cfg["final"], spec=ctx.task_spec, task_desc=ctx.task_desc)
+        info = build_final(ctx.paths.root, cands, ctx.direction.higher_is_better, ctx.cfg["final"],
+                           spec=ctx.task_spec, task_desc=ctx.task_desc, validation_pool=validation_pool)
     log.info("final result: %s (%s); %s", info.get("kind"), info.get("method"), info.get("reason"))
     return info
 

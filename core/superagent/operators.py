@@ -29,6 +29,34 @@ def is_course_baseline(code: str) -> bool:
     return code == Path(__file__).with_name("course_baseline.py").read_text(encoding="utf-8")
 
 
+def course_draft_recipes(ctx: RunContext) -> tuple[str, ...]:
+    if not ctx.task_spec or ctx.flags.get("formal"):
+        return ()
+    with ctx.tree.lock:
+        if "course_draft_recipes" not in ctx.flags:
+            recipes = []
+            baseline = ctx.task_dir / "baseline.py"
+            if baseline.is_file() and is_course_baseline(baseline.read_text(encoding="utf-8")):
+                recipes.append("baseline")
+                train = ctx.paths.prepared / "train.csv"
+                columns = getattr(ctx.task_spec, "columns", None)
+                if train.is_file() and columns:
+                    import pandas as pd
+                    from .course_baseline import feature_columns
+
+                    sample = pd.read_csv(train, nrows=512, dtype=str, keep_default_na=False,
+                                         usecols=lambda c: c != columns[0])
+                    labels = sample.pop(columns[1])
+                    if labels.nunique() > 1 and sample.nunique().gt(1).any():
+                        _, _, text = feature_columns(sample)
+                        if not text:
+                            recipes.append("histogram_boosting")
+                        elif len(text) == len(sample.columns) == 2 and len(ctx.task_spec.classes) == 2:
+                            recipes.append("paired_text_difference")
+            ctx.flags["course_draft_recipes"] = tuple(recipes)
+        return ctx.flags["course_draft_recipes"]
+
+
 @dataclass
 class GenOutcome:
     node: Node | None
@@ -123,10 +151,27 @@ class Operators:
 
     # ------------------------------------------------------------------ entry point
     def generate(self, action: str, parent: Node) -> GenOutcome:
+        recipe = None
+        if action == "draft":
+            recipes = course_draft_recipes(self.ctx)
+            if recipes:
+                with self.ctx.tree.lock:
+                    claimed = self.ctx.flags.setdefault("course_drafts_claimed", set())
+                    requested = getattr(self.ctx._local, "course_draft", None)
+                    reserved = self.ctx.flags.get("initial_course_drafts", ())
+                    recipe = requested or next((r for r in recipes if r not in claimed and r not in reserved), "generated")
+                    if recipe != "generated":
+                        if recipe not in recipes or recipe in claimed:
+                            raise ValueError(f"Unavailable course draft: {recipe}")
+                        claimed.add(recipe)
         ledger = getattr(self.ctx.gateway, "ledger", None)
         if not ledger:
-            return self._generate(action,parent)
-        sig=fingerprint([action,parent.id,parent.code,self.ctx.task_desc,self.ctx.cfg["llm"]])
+            return self._generate(action,parent,recipe)
+        identity = [action, parent.id, parent.code, self.ctx.task_desc, self.ctx.cfg["llm"]]
+        hypothesis = getattr(self.ctx._local, "selected_hypothesis", None)
+        if action == "draft" and (recipe or hypothesis):
+            identity.extend([recipe, hypothesis])
+        sig=fingerprint(identity)
         op=ledger.claim(sig)
         self.ctx._local.operation_id=op
         try:
@@ -136,7 +181,7 @@ class Operators:
                 node.structured_plan=ready["structured_plan"]
                 outcome=GenOutcome(node,ready["kind"],ready["details"],ready["fallback"])
             else:
-                outcome=self._generate(action,parent)
+                outcome=self._generate(action,parent,recipe)
                 if outcome.node and not outcome.node.is_failed:
                     node=outcome.node
                     ledger.put(op,"candidate",sig,dict(kind=outcome.kind,plan=node.plan,code=node.code,
@@ -157,9 +202,9 @@ class Operators:
         finally:
             self.ctx._local.operation_id=None
 
-    def _generate(self, action: str, parent: Node) -> GenOutcome:
+    def _generate(self, action: str, parent: Node, recipe: str | None = None) -> GenOutcome:
         if action == "draft":
-            return self.draft(parent)
+            return self.draft(parent, recipe)
         if action == "refine":
             return self.refine(parent)
         if action == "repair":
@@ -214,11 +259,24 @@ class Operators:
         return node
 
     # ------------------------------------------------------------------ draft
-    def draft(self, root: Node) -> GenOutcome:
+    def draft(self, root: Node, recipe: str | None = None) -> GenOutcome:
         ctx = self.ctx
         node_id = getattr(self.ctx._local, "operation_id", None) or new_id()
         baseline = ctx.task_dir/"baseline.py"
-        if ctx.task_spec and baseline.is_file():
+        if recipe and recipe != "generated":
+            from .course_challengers import standalone_source
+
+            plans = {"baseline": "Fit character TF-IDF and logistic regression, or ExtraTrees on structured fields.",
+                     "histogram_boosting": "Test histogram gradient boosting with native categorical splits.",
+                     "paired_text_difference": "Test a shared text vocabulary and learn from signed field differences."}
+            code = baseline.read_text(encoding="utf-8")
+            if not is_course_baseline(code):
+                raise ValueError("The supplied course baseline changed after recipe selection")
+            if recipe != "baseline":
+                code = standalone_source(code, recipe)
+            node = self._new_node(node_id, "draft", root, plans[recipe], code)
+            return GenOutcome(node, "draft", {"codegen": "course_baseline", "course_recipe": recipe})
+        if recipe is None and ctx.task_spec and baseline.is_file():
             with ctx.tree.lock:
                 use = not ctx.flags.get("baseline_claimed")
                 ctx.flags["baseline_claimed"]=True

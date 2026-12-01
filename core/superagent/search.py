@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 import queue
 import shutil
+import sqlite3
 import threading
 import time
 import traceback
@@ -22,7 +24,7 @@ from .control.state import StepTiming, build_state
 from .errors import LLMUnavailableError
 from .llm.ledger import PermanentCall
 from .executor import ExecResult
-from .operators import GenOutcome, Operators, is_course_baseline
+from .operators import GenOutcome, Operators, course_draft_recipes
 from .review import apply_policy, review
 from .scheduling import Dispatch, dispatch, synthesis_blocker, synthesis_conditions, synthesis_pending
 from .selection import elite_pick, explore_weight, select
@@ -91,8 +93,19 @@ class SearchController:
         try:
             return ctx.control.may_start_step(build_state(ctx)).allow
         except Exception as exc:  # noqa: BLE001 - a broken controller must not stop the run
+            if self._stop_on_storage_error(exc):
+                return False
             log.warning("controller.may_start_step failed (%s); using the fixed rule", exc)
             return ctx.can_start_task()
+
+    def _stop_on_storage_error(self, exc: Exception) -> bool:
+        full = (isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", -1)))
+        if full or getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
+            self.ctx.stop_reason = self.ctx.stop_reason or "storage_full"
+            self.ctx.stop_event.set()
+            log.error("Search storage is full; stopping new trials: %s", exc)
+            return True
+        return False
 
     def _limits_for(self, rec: StepRecord) -> None:
         """Fix the step's resource limits (once) and make them current for this thread."""
@@ -131,8 +144,8 @@ class SearchController:
         s = ctx.cfg["search"]
         root = ctx.tree.root
         n_drafts = min(int(s["initial_drafts"]), int(ctx.cfg["run"]["max_steps"]))
-        baseline = ctx.task_dir / "baseline.py"
-        if ctx.task_spec and baseline.is_file() and is_course_baseline(baseline.read_text(encoding="utf-8")):
+        recipes = course_draft_recipes(ctx)
+        if recipes:
             # Let the first measured result guide the next action on one training
             # slot. Larger hosts can measure independent drafts together.
             n_drafts = min(n_drafts, int(ctx.cfg["resources"]["parallel"]))
@@ -140,13 +153,16 @@ class SearchController:
             ctx.tree.search_start = time.monotonic()
         # Reserve the draft slots under the root first (cheap, no LLM call).
         recs: list[StepRecord] = []
-        for _ in range(n_drafts):
+        for index in range(n_drafts):
             if ctx.stop_event.is_set() or not self._may_start():
                 break
             rec = StepRecord(selected=root, mode="initial")
+            recipe = recipes[index] if index < len(recipes) else None
+            if recipes:
+                rec.details["course_draft"] = recipe or "generated"
             if getattr(ctx.control,"name",None)=="adaptive":
                 state=build_state(ctx)
-                need,rec.execution_estimate=ctx.control.estimate("draft",state)
+                need,rec.execution_estimate=ctx.control.estimate("draft",state,local=bool(recipe))
                 if need>state.usable_secs:
                     break
             d = dispatch(ctx.tree, root, ctx.search_cfg(), ctx.progress(), ctx.rng)  # type: ignore[arg-type]
@@ -155,11 +171,13 @@ class SearchController:
                 break
             recs.append(rec)
 
-        if len(recs) > 1:
+        generated = [r for r in recs if r.details.get("course_draft", "generated") == "generated"]
+        if generated and (recipes or len(recs) > 1):
             from .catalog import assign_draft_hypotheses
-            hyps = assign_draft_hypotheses(ctx.catalog_entries, ctx.modalities, len(recs))
-            for rec_item, hyp in zip(recs, hyps):
+            hyps = assign_draft_hypotheses(ctx.catalog_entries, ctx.modalities, len(generated))
+            for rec_item, hyp in zip(generated, hyps):
                 rec_item.details["assigned_hypothesis"] = hyp
+        ctx.flags["initial_course_drafts"] = set(recipes[:len(recs)])
 
         stagger = float(ctx.cfg["execution"]["draft_launch_stagger_seconds"])
         last_launch: float | None = None
@@ -193,7 +211,8 @@ class SearchController:
             for k, rec in enumerate(recs):
                 node = self._write_initial_draft(rec)
                 launch(node, rec)
-                if node is None and (ctx.should_abort_generation() or ctx.llm_failure_streak >= LLM_FAILURE_STREAK_LIMIT):
+                if node is None and (ctx.stop_event.is_set() or ctx.should_abort_generation()
+                                     or ctx.llm_failure_streak >= LLM_FAILURE_STREAK_LIMIT):
                     unstarted = len(recs) - k - 1
                     with self._lock:
                         self._add_active(-unstarted)
@@ -212,10 +231,15 @@ class SearchController:
     def _write_initial_draft(self, rec: StepRecord) -> Node | None:
         """Generate and pre-check one initial draft. Returns None (and frees the slot) on failure."""
         self.ctx._local.generation_execution_reserve = rec.execution_estimate
+        recipe = rec.details.get("course_draft")
+        self.ctx._local.course_draft = recipe
         try:
             return self._generate_initial_draft(rec)
         finally:
             self.ctx._local.generation_execution_reserve = 0.0
+            self.ctx._local.course_draft = None
+            with self.ctx.tree.lock:
+                self.ctx.flags["initial_course_drafts"].discard(recipe)
 
     def _generate_initial_draft(self, rec: StepRecord) -> Node | None:
         ctx = self.ctx
@@ -228,6 +252,7 @@ class SearchController:
         try:
             gen = self.ops.generate("draft",root)
         except Exception as exc:  # noqa: BLE001
+            self._stop_on_storage_error(exc)
             with ctx.tree.lock:
                 root.pending_children = max(0, root.pending_children - 1)
             if isinstance(exc, LLMUnavailableError):
@@ -339,7 +364,8 @@ class SearchController:
             follow: Node | None = None
             try:
                 follow = self._execute(task)
-            except Exception:  # noqa: BLE001 - _execute handles its own errors; this is a last resort
+            except Exception as exc:  # noqa: BLE001 - _execute handles its own errors; this is a last resort
+                self._stop_on_storage_error(exc)
                 log.error("unexpected worker failure:\n%s", traceback.format_exc())
             finally:
                 self._after_task(follow)
@@ -415,10 +441,13 @@ class SearchController:
         )
         rec.execution_estimate = choice.execution
         ctx._local.generation_execution_reserve = choice.execution if choice.action != "promote" else 0.0
+        if choice.action == "draft" and ctx.flags.get("course_draft_recipes"):
+            ctx._local.course_draft = choice.course_recipe or "generated"
         try:
             return self._step(rec,n,dispatched=Dispatch(choice.action,choice.reason))
         finally:
             ctx._local.generation_execution_reserve = 0.0
+            ctx._local.course_draft = None
             with ctx.tree.lock:
                 ctrl.leases.discard((n.id,choice.action))
 
@@ -582,6 +611,7 @@ class SearchController:
             self._discard(parent, node, reserved, d, rec)
             return None
         except Exception as exc:  # noqa: BLE001
+            self._stop_on_storage_error(exc)
             if ctx.hard_event.is_set() or ctx.flags.get("finalizing") or (isinstance(exc, LLMUnavailableError) and ctx.stop_event.is_set()):
                 if isinstance(exc, LLMUnavailableError) and ctx.stop_event.is_set():
                     rec.details["generation_cutoff"] = True
@@ -663,6 +693,7 @@ class SearchController:
         except LLMUnavailableError:
             raise
         except Exception as exc:  # noqa: BLE001 - mark an unresolved review
+            self._stop_on_storage_error(exc)
             log.warning("review failed for %s: %s", node.id, exc)
             rec.details["review_changed_code"] = False
             node.failed=True
@@ -824,7 +855,8 @@ class SearchController:
     def _record_timing(self, rec: StepRecord, node: Node) -> None:
         ctx = self.ctx
         timing = StepTiming(step=node.step, node_id=node.id, kind=node.kind, ok=node.ok,
-                            step_seconds=time.monotonic() - rec.started, exec_seconds=node.exec_seconds)
+                            step_seconds=time.monotonic() - rec.started, exec_seconds=node.exec_seconds,
+                            local_recipe=rec.details.get("course_recipe"))
         ctx.record_step(timing)
         if ctx.control is not None:
             try:

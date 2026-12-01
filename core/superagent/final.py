@@ -1,6 +1,7 @@
 """The primary result in ``final/``: the single best solution or a validated ensemble of top solutions.
 
-An ensemble becomes the primary result only when all of the following hold:
+Course hard-label tasks cross-fit a fixed top-three vote over all verified trials.
+On other tasks, an ensemble becomes the primary result only when all of the following hold:
 - the task metric could be identified from the solutions' validation files (see ``metrics``);
 - the solutions share enough validation samples with the best solution;
 - the ensemble beats the single best solution on both halves of the shared validation samples,
@@ -19,7 +20,7 @@ import os
 import shutil
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -48,6 +49,14 @@ class Candidate:
 class Plan:
     method: str
     weights: list[float]
+
+
+@dataclass
+class ValidationPool:
+    """Verified trials in completion order, including trials whose weights were later retired."""
+
+    members: list[tuple[str, int, Path]]
+    per_branch: int
 
 
 TIE_EPS = 1e-12
@@ -494,10 +503,15 @@ def _write_member(final_dir: Path, c: Candidate) -> str:
     return name
 
 
-def build_final(output_dir: Path, cands: Sequence[Candidate], higher_is_better: bool, cfg: Mapping[str, Any], *, spec=None, deadline=None, task_desc: str = "") -> dict[str, Any]:
+def build_final(output_dir: Path, cands: Sequence[Candidate], higher_is_better: bool, cfg: Mapping[str, Any], *,
+                spec=None, deadline=None, task_desc: str = "", validation_pool: ValidationPool | None = None) -> dict[str, Any]:
     """Write ``final/`` and return its description (also saved as ``final/source.json``)."""
-    from .publication import publish, version
+    from .publication import latest, publish, version
     cands = [c for c in cands if (c.out_dir / "predictions.csv").exists()]
+    if validation_pool is not None and (not cands or not validation_pool.members):
+        previous = latest(output_dir)
+        if previous and previous.get("members") and previous.get("validation"):
+            return previous
     if not cands:
         return {"available": False, "kind": None, "reason": "no solution with a prediction file"}
     output_dir = Path(output_dir)
@@ -509,12 +523,19 @@ def build_final(output_dir: Path, cands: Sequence[Candidate], higher_is_better: 
         best = cands[0]
         best_pred = pd.read_csv(best.out_dir / "predictions.csv", dtype=str, keep_default_na=False)
         columns = [str(c) for c in best_pred.columns]
-        fmt = detect_format(best_pred)
+        if spec and not spec.probability:
+            fmt = {"id_col": spec.columns[0], "pred_cols": [spec.columns[1]], "copy_cols": [],
+                   "strategy": "vote", "normalize": False, "columns": spec.columns}
+        else:
+            fmt = detect_format(best_pred)
         info: dict[str, Any] = {"available": True, "kind": "single", "method": "single", "metric": None, "encoding": None,
                                 "validation": None, "candidates": [], "reason": ""}
         chosen: list[tuple[Candidate, float]] = [(best, 1.0)]
         try:
-            chosen, info = _choose(cands, columns, fmt, higher_is_better, cfg, info, spec=spec, task_desc=task_desc)
+            if validation_pool is not None:
+                chosen, info = _course_label_vote(cands, validation_pool, spec, cfg, info)
+            else:
+                chosen, info = _choose(cands, columns, fmt, higher_is_better, cfg, info, spec=spec, task_desc=task_desc)
         except Exception as exc:  # noqa: BLE001 - any problem keeps the single best solution
             log.warning("validated ensembling failed: %s", exc)
             info["reason"] = f"ensemble evaluation failed: {type(exc).__name__}: {exc}"
@@ -571,6 +592,80 @@ def build_final(output_dir: Path, cands: Sequence[Candidate], higher_is_better: 
     finally:
         if not use_symlink and final_dir.exists():
             shutil.rmtree(final_dir, ignore_errors=True)
+
+
+def _course_label_vote(cands, pool, spec, cfg, info):
+    """Cross-fit the entire top-three selection rule using task-owned validation labels."""
+    single = [(cands[0], 1.0)]
+    if not cfg["allow_ensemble"] or len(cands) < 3 or len(spec.truth) < cfg["min_validation_rows"]:
+        info["reason"] = "three retained models and sufficient validation rows are required for the course vote"
+        return single, info
+    paths = {node_id: path for node_id, _, path in pool.members}
+
+    def labels(node_id):
+        return spec.predictions(paths[node_id], spec.truth.index, ordered=False)
+
+    metrics = crossfit_course_vote(spec, [(node, branch) for node, branch, _ in pool.members],
+                                   pool.per_branch, [c.node_id for c in cands[:3]], labels)
+    gain = cfg["min_gain"]
+    accepted = (metrics["oof_top3_score"] > metrics["oof_single_score"] + gain and
+                metrics["top3_full_score"] > metrics["single_full_score"] + gain)
+    metrics["score"] = metrics["top3_full_score"] if accepted else metrics["single_full_score"]
+    info.update(metric=spec.metric, encoding="label", validation=metrics)
+    if accepted:
+        info.update(kind="ensemble", method="top3", reason="fixed top-three vote improved both pooled out-of-fold and deployed validation scores")
+        return [(c, 1 / 3) for c in cands[:3]], info
+    info["reason"] = "fixed top-three vote did not improve both pooled out-of-fold and deployed validation scores"
+    return single, info
+
+
+def crossfit_course_vote(spec, members, per_branch, deployed_ids, labels):
+    """Audit the fixed three-member decision rule on completed predictions in their arrival order."""
+    rows = spec.truth.index
+    halves = [rows.get_indexer(ids) for ids in stratified_halves(list(rows), spec.truth)]
+    fold_specs = [replace(spec, truth=spec.truth.iloc[idx]) for idx in halves]
+    # Read each prediction vector once for fitting. Keep only scalar scores for
+    # each fold; load the few selected vectors again after we know their IDs.
+    rankings = [[], []]
+    for node_id, branch in members:
+        prediction = labels(node_id)
+        for h, idx in enumerate(halves):
+            score = fold_specs[h].score_validation(prediction[idx])
+            rankings[h].append((score, node_id, branch))
+
+    oof_single, oof_vote = np.empty(len(rows), object), np.empty(len(rows), object)
+    audit = []
+
+    def vote(a, b, c):
+        return np.where(b == c, b, a)
+
+    for h, ranking in enumerate(rankings):
+        selected, branches = [], {}
+        # Stable sorting preserves the runtime's completion-order tie break.
+        for _, node_id, branch in sorted(ranking, key=lambda row: -row[0]):
+            if branches.get(branch, 0) < per_branch:
+                selected.append(node_id)
+                branches[branch] = branches.get(branch, 0) + 1
+            if len(selected) == 3:
+                break
+        if len(selected) < 3:
+            raise ValueError("too few branch-eligible models for a cross-fitted vote")
+        held = halves[1 - h]
+        predictions = [labels(node_id)[held] for node_id in selected]
+        oof_single[held] = predictions[0]
+        oof_vote[held] = vote(*predictions)
+        audit.append({"fit_rows": len(halves[h]), "held_rows": len(held), "fit_members": selected})
+
+    # Only the retained, reload-verified full-data winners can be published.
+    deployed = [labels(node_id) for node_id in deployed_ids]
+    best = spec.score_validation(deployed[0])
+    full = spec.score_validation(vote(*deployed))
+    base_oof, vote_oof = spec.score_validation(oof_single), spec.score_validation(oof_vote)
+    return {
+        "rows": len(rows), "single_full_score": best,
+        "top3_full_score": full, "oof_single_score": base_oof, "oof_top3_score": vote_oof,
+        "folds": audit, "eligible_trials": len(members), "members_considered": deployed_ids,
+    }
 
 
 def _choose(cands: Sequence[Candidate], columns: list[str], fmt: Mapping[str, Any], hib: bool, cfg: Mapping[str, Any],

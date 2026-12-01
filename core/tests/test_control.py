@@ -87,6 +87,66 @@ def test_single_slot_course_baseline_leaves_the_next_step_for_feedback(tmp_path,
     assert controller.queue.empty()
 
 
+def test_concurrent_local_seeds_leave_first_catalog_hypothesis_for_generated_draft(tmp_path, monkeypatch):
+    from superagent.search import SearchController
+
+    ctx = _ctx(tmp_path, resources__parallel=3, resources__num_cpus=3, search__initial_drafts=3,
+               run__max_steps=3, execution__draft_launch_stagger_seconds=0)
+    controller = SearchController(ctx)
+    monkeypatch.setattr("superagent.search.course_draft_recipes", lambda ctx: ("baseline", "histogram_boosting"))
+    monkeypatch.setattr("superagent.catalog.assign_draft_hypotheses",
+                        lambda entries, modalities, count: [f"catalog-{i}" for i in range(count)])
+    requests = []
+
+    def generate(rec):
+        requests.append((ctx._local.course_draft, rec.details.get("assigned_hypothesis")))
+        with ctx.tree.lock:
+            return mk(ctx.tree, "draft", ctx.tree.root, score=.75, append=False)
+
+    monkeypatch.setattr(controller, "_generate_initial_draft", generate)
+    controller._startup()
+    assert sorted(requests) == [("baseline", None), ("generated", "catalog-0"), ("histogram_boosting", None)]
+
+
+def test_local_seed_is_affordable_during_cooldown_and_does_not_price_a_generated_draft(tmp_path):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from superagent.control.adaptive import AdaptiveController
+
+    ctx = _ctx(tmp_path)
+    ctx.gateway = SimpleNamespace(cooldown_until=time.monotonic() + 90)
+    ctx.flags.update(course_draft_recipes=("baseline", "histogram_boosting"), course_drafts_claimed={"baseline"})
+    ctrl = AdaptiveController(ctx)
+    timing = StepTiming(1, "local", "draft", True, 10, 8, "baseline")
+    state = replace(build_state(ctx), step_timings=(timing,))
+    option, _ = ctrl.choose(state, reserve=False)
+    assert option.course_recipe == "histogram_boosting" and option.fee == 0
+    assert ctrl.estimate("draft", state)[0] > option.seconds
+    ctx.flags["initial_course_drafts"] = {"histogram_boosting"}
+    assert ctrl.choose(state, reserve=False)[0] is None
+
+
+def test_full_ledger_stops_further_dispatch(tmp_path, monkeypatch):
+    import sqlite3
+    from superagent.search import SearchController
+
+    ctx = _ctx(tmp_path, search__initial_drafts=1, run__max_steps=3)
+    controller = SearchController(ctx)
+    calls = []
+
+    def generate(action, parent):
+        calls.append(action)
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE payload(data)")
+            db.execute("PRAGMA max_page_count=2")
+            db.execute("INSERT INTO payload VALUES(zeroblob(1000000))")
+
+    monkeypatch.setattr(controller.ops, "generate", generate)
+    controller.run()
+    assert calls == ["draft"]
+    assert controller.stop_reason() == "storage_full" and controller.active == 0
+
+
 def test_time_allocation_before_any_step(tmp_path):
     ctx = _ctx(tmp_path, resources__parallel=2, resources__num_cpus=2)
     rule = TimeAllocationRule(ctx.cfg["control"]["time_allocation"], 7200)

@@ -1,4 +1,5 @@
 # --- Agent runtime ---
+filelock>=3.12
 tfrecord>=1.14.6
 openai>=2.44,<3         # OpenAI-compatible LLM client
 PyYAML>=6.0             # configuration and method catalog

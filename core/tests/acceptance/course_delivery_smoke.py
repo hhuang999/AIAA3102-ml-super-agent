@@ -24,7 +24,10 @@ def read_rows(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--workspace', type=Path, required=True, help='A new, dedicated directory')
+    parser.add_argument('--max-steps', type=int, default=2, help='Candidate limit for the synthetic task')
     args = parser.parse_args()
+    if args.max_steps < 1:
+        parser.error('--max-steps must be positive')
     workspace = args.workspace.expanduser().resolve()
     workspace.mkdir(parents=True, exist_ok=False)
     repo = Path(__file__).resolve().parents[3]
@@ -43,14 +46,14 @@ def main():
     with (workspace / 'course_ui.log').open('w') as log:
         subprocess.run(['bash', 'adapter/scripts/course_ui.sh', '--folder', str(raw), '--workspace',
                         str(workspace / 'jobs'), '--core-config', 'core/configs/course_final_19cny.yaml',
-                        '--yes', '--max-steps', '2', '--time-limit-secs', '420', '--parallel', '1',
+                        '--yes', '--max-steps', str(args.max_steps), '--time-limit-secs', '420', '--parallel', '1',
                         '--num-cpus', '4'], cwd=repo, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
     elapsed = time.monotonic() - started
     job, = (workspace / 'jobs' / raw.name).iterdir()
     run = job / 'run'
     outcome = json.loads((run / 'adapter/outcome.json').read_text())
     status = json.loads((run / 'core/status.json').read_text())
-    assert outcome['core']['state'] == 'success' and 1 <= status['num_nodes'] <= 2
+    assert outcome['core']['state'] == 'success' and 1 <= status['num_nodes'] <= args.max_steps
     assert outcome['evaluation']['metric'] == 'f1_macro'
     inputs = workspace / 'inputs'
     inputs.mkdir()

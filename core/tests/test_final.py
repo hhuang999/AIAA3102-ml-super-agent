@@ -55,6 +55,97 @@ CFG = {"enabled": True, "allow_ensemble": True, "min_validation_rows": 50, "memb
        "greedy_rounds": 20}
 
 
+def test_course_vote_refits_ranks_from_all_verified_trials_and_publishes_retained_weights(tmp_path):
+    from superagent.contract import TaskSpec
+    from superagent.final import ValidationPool, stratified_halves
+
+    rows = pd.Index([f"v{i}" for i in range(90)])
+    classes = np.array(["1.5", "2.5", "3.5"])
+    class_indices = np.arange(len(rows)) % 3
+    truth = pd.Series(classes[class_indices], index=rows)
+    spec = TaskSpec("f1_macro", classes.tolist(), ["id", "label"], truth, ["test0", "test1"], "", "sig", False)
+    first_half, second_half = stratified_halves(list(rows), truth)
+    members, retained = [], []
+    # Three retained models make disjoint errors, so their fixed vote is perfect.
+    # The retired model is best on the first fit fold, poor on its held-out fold.
+    predictions = [truth.to_numpy(copy=True) for _ in range(4)]
+    for i in range(3):
+        mask = np.arange(len(rows)) % 6 == i
+        predictions[i][mask] = classes[(class_indices[mask] + 1) % 3]
+    held = rows.get_indexer(second_half)
+    predictions[3][held] = classes[(class_indices[held] + 1) % 3]
+    for i, pred in enumerate(predictions):
+        node = f"member{i}"
+        folder = tmp_path / node / "out"
+        folder.mkdir(parents=True)
+        path = folder / "val_predictions.csv"
+        pd.DataFrame({"id": rows[::-1], "label": pred[::-1]}).to_csv(path, index=False)
+        members.append((node, i, path))
+        if i < 3:
+            first = classes[0] if i == 0 else classes[1]
+            (folder / "predictions.csv").write_text(f"id,label\ntest0,{first}\ntest1,{classes[i]}\n")
+            (folder / "model").mkdir()
+            (folder / "model/weights").write_bytes(b"retained")
+            retained.append(Candidate(i+1, node, spec.score_validation(pred), folder, "pass"))
+    retained.sort(key=lambda c: -c.score)
+    info = build_final(tmp_path / "delivery", retained, True, CFG, spec=spec,
+                       validation_pool=ValidationPool(members, per_branch=5))
+    metrics = info["validation"]
+    assert metrics["folds"][0]["fit_members"][0] == "member3"
+    assert "member3" not in metrics["folds"][1]["fit_members"]
+    assert metrics["eligible_trials"] == 4 and metrics["top3_full_score"] == 1.0
+    assert info["kind"] == "ensemble" and info["method"] == "top3"
+    assert {m["node_id"] for m in info["members"]} == {"member0", "member1", "member2"}
+    assert info["format"]["strategy"] == "vote"
+    final = tmp_path / "delivery/final"
+    published = (final / "predictions.csv").read_bytes()
+    assert pd.read_csv(final / "predictions.csv", dtype=str)["label"].tolist() == ["2.5", classes[int(retained[0].node_id[-1])]]
+    (final / "predictions.csv").unlink()
+    subprocess.run([sys.executable, str(final / "combine.py")], check=True)
+    assert (final / "predictions.csv").read_bytes() == published
+
+
+def test_course_fold_ranking_obeys_branch_capacity_and_stable_ties():
+    from superagent.contract import TaskSpec
+    from superagent.final import crossfit_course_vote
+
+    truth = pd.Series(["0", "1"] * 30, index=[f"r{i}" for i in range(60)])
+    spec = TaskSpec("accuracy", ["0", "1"], ["id", "label"], truth, [], "", "sig", False)
+    members = [("a", 1), ("b", 1), ("c", 2), ("d", 3)]
+    metrics = crossfit_course_vote(spec, members, 1, ["a", "c", "d"], lambda _: truth.to_numpy())
+    assert all(fold["fit_members"] == ["a", "c", "d"] for fold in metrics["folds"])
+    assert metrics["oof_single_score"] == metrics["oof_top3_score"] == 1
+
+
+def test_course_fallback_preserves_incumbent_score_and_existing_publication(tmp_path):
+    from superagent.contract import TaskSpec
+    from superagent.final import ValidationPool
+
+    truth = pd.Series(["a", "b"] * 30, index=[f"v{i}" for i in range(60)])
+    spec = TaskSpec("balanced_accuracy", ["a", "b"], ["id", "label"], truth, ["test0"], "", "sig", False)
+    members, retained = [], []
+    for i in range(3):
+        folder = tmp_path / f"model{i}"
+        folder.mkdir()
+        (folder / "predictions.csv").write_text("id,label\ntest0,b\n")
+        # A malformed peer validation file exercises the recoverable selection failure.
+        path = folder / "val_predictions.csv"
+        if i != 2:
+            truth.rename_axis("id").rename("label").to_csv(path)
+        retained.append(Candidate(i + 1, f"m{i}", 1.0, folder))
+        members.append((f"m{i}", i, path))
+
+    pool = ValidationPool(members, per_branch=5)
+    root = tmp_path / "delivery"
+    for candidates, reason in ((retained[:2], "three retained"), (retained, "evaluation failed")):
+        info = build_final(root, candidates, True, CFG, spec=spec, validation_pool=pool)
+        assert info["node_id"] == "m0" and info["metric"] == "balanced_accuracy"
+        assert info["validation"] == {"rows": 60, "score": 1.0} and reason in info["reason"]
+    previous = (root / "final").resolve()
+    info = build_final(root, [], True, CFG, spec=spec, validation_pool=ValidationPool([], 5))
+    assert info["node_id"] == "m0" and (root / "final").resolve() == previous
+
+
 def test_identify_log_loss_and_build_ensemble(tmp_path):
     cands = _multi_members(tmp_path)
     info = build_final(tmp_path / "run", cands, False, CFG)
