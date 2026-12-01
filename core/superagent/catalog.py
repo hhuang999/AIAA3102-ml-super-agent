@@ -54,6 +54,7 @@ def select_entries(
     mode: str,
     manifest: Mapping[str, Mapping[str, Any]] | None,
     modalities: Sequence[str],
+    local_dir: str | Path | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Return (entries to show, pretrained ids missing locally)."""
     shown: list[dict[str, Any]] = []
@@ -86,11 +87,35 @@ def select_entries(
                             example = example.replace(str(e["hub_id"]),folder.as_posix())
                         e = {**e,"example":example,"weight_hashes":weights,"revision":rec.get("revision"),
                              "snapshot": folder.as_posix()}
+                elif ok and e.get("cache_artifact") and local_dir is not None:
+                    e = _resolve_cached_artifact(e, local_dir)
                 if not ok:
                     missing.append(str(e["id"]))
                     continue
         shown.append(dict(e))
     return shown, missing
+
+
+def _resolve_cached_artifact(entry, local_dir):
+    """Resolve the exact checkpoint behind a library's successful offline warm-up."""
+    from huggingface_hub import try_to_load_from_cache
+    from .training import digest
+
+    artifact = entry["cache_artifact"]
+    cached = try_to_load_from_cache(repo_id=artifact["hub_id"], filename=artifact["filename"],
+                                    cache_dir=Path(local_dir) / "hub")
+    if not isinstance(cached, str):
+        return entry
+    path = Path(cached)
+    if not path.is_file() or not path.resolve().is_relative_to(Path(local_dir).resolve()):
+        return entry
+    sha = digest(path)
+    blob = path.resolve().name
+    if len(blob) == 64 and all(c in "0123456789abcdef" for c in blob) and blob != sha:
+        return entry
+    example = entry["example"].replace("model_path=None", f"model_path={path.as_posix()!r}, allow_auto_download=False")
+    return {**entry, "example": example, "weight_hashes": {path.name: sha},
+            "snapshot": path.parent.as_posix()}
 
 
 def render_entry(e: Mapping[str, Any]) -> str:
@@ -199,21 +224,28 @@ def assign_draft_hypotheses(
     return [generic[i % len(generic)] for i in range(n)]
 
 
-def cached_model_hypotheses(entries, modalities):
-    """Offer one fine-tuning and one frozen-feature experiment from verified local snapshots."""
+def cached_model_hypotheses(entries, modalities, *, gpu: bool = True):
+    """Offer distinct experiments executable from verified local snapshots."""
     available = [e for e in entries if e.get("modality") in modalities and e.get("snapshot") and e.get("pretrained")]
     hypotheses = []
-    for usage in ("finetune", "frozen_features"):
+    for usage in (("finetune", "frozen_features", "in_context") if gpu else ("in_context",)):
         options = [f"- {e['id']} ({e['title']}). {e.get('when_to_use', '').strip()}"
                    for e in available if e.get("usage") == usage]
         if options:
+            guidance = (
+                "Measure this distinct family directly against the measured tree baselines. "
+                "A simple probability blend is worth trying only when training-only folds show complementary errors. "
+                "Save the fitted context and embedded weights for dependency-only offline reloading."
+                if usage == "in_context" else
+                "Use training-only evidence to choose training duration. If you set the duration using an internal "
+                "holdout, consider refitting the fixed recipe on the full training split when the time budget allows. "
+                "Package fitted preprocessing and the exact inference weights for offline reloading."
+            )
             hypotheses.append(
                 f"Test the {usage} approach with one verified local model. Choose among these options "
                 "using the input language, structure, size, metric and available training time.\n"
                 + "\n".join(options)
-                + "\nUse training-only evidence to choose training duration. If you set the duration using an "
-                "internal holdout, consider refitting the fixed recipe on the full training split when the "
-                "time budget allows. Package fitted preprocessing and the exact inference weights for offline reloading."
+                + "\n" + guidance
             )
     return hypotheses
 
@@ -224,7 +256,7 @@ def build_catalog(mode: str, local_dir: str | Path, modalities: Sequence[str], p
     if mode == "catalog" and manifest is None:
         log.warning("no %s in %s: only non-pretrained catalog entries are shown (run python -m superagent.fetch_models)",
                     MANIFEST_NAME, local_dir)
-    shown, missing = select_entries(entries, mode, manifest, modalities)
+    shown, missing = select_entries(entries, mode, manifest, modalities, local_dir)
     if mode == "catalog" and manifest is not None and missing:
         log.warning("pretrained catalog entries not available locally: %s", ", ".join(missing))
     return CatalogState(entries=shown, text=render(shown, mode), missing=missing)
@@ -349,18 +381,26 @@ def match_methods(facts, catalog, task_cards=(), *, local_dir=None):
 
 def stage_method_assets(matches, root, local_dir):
     """Hard-link (or copy) dereferenced verified snapshots into the training allowlist."""
+    entries = (match.entry for match in matches if match.eligible)
+    return stage_catalog_assets(entries, root, local_dir)
+
+
+def stage_catalog_assets(entries, root, local_dir):
+    """Make verified pretrained snapshots available at stable paths in a worker."""
     mounts = {}
     local_root = Path(local_dir).resolve()
-    for match in matches:
-        item = match.entry
-        if not match.eligible or not item["pretrained"]:
+    for item in entries:
+        if not item.get("snapshot") or not item.get("weight_hashes"):
             continue
+        method_id = item["id"]
         snapshot = Path(item["snapshot"]).resolve()
         if any(not path.resolve().is_relative_to(local_root) for path in snapshot.rglob("*")):
-            raise ValueError(f"asset path outside verified cache: {match.key}")
-        destination = root / match.method_id
+            raise ValueError(f"asset path outside verified cache: {method_id}")
+        destination = root / method_id
         destination.mkdir(parents=True, exist_ok=True)
-        for src_entry in snapshot.rglob("*"):
+        sources = ((snapshot / name for name in item["weight_hashes"])
+                   if item.get("cache_artifact") else snapshot.rglob("*"))
+        for src_entry in sources:
             rel = src_entry.relative_to(snapshot)
             dst_entry = destination / rel
             if src_entry.is_dir():
@@ -375,11 +415,12 @@ def stage_method_assets(matches, root, local_dir):
         from .training import digest
 
         if any(digest(destination / path) != sha for path, sha in item["weight_hashes"].items()):
-            raise ValueError(f"asset contents changed while staging {match.key}")
-        sandbox_path = f"/method_assets/{match.method_id}"
+            raise ValueError(f"asset contents changed while staging {method_id}")
+        sandbox_path = f"/method_assets/{method_id}"
         item["example"] = item["example"].replace(snapshot.as_posix(), sandbox_path)
         raw_snap = str(item.get("snapshot", ""))
         if raw_snap and raw_snap != snapshot.as_posix():
             item["example"] = item["example"].replace(raw_snap, sandbox_path)
+        item["sandbox_path"] = sandbox_path
         mounts[sandbox_path] = destination
     return mounts

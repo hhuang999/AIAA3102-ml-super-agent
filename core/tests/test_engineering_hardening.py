@@ -16,7 +16,7 @@ from superagent.ensemble import combine, detect_format, weights
 from superagent.experience import decision_context, effect_label, tokenize
 from superagent.final import _spec_encoding, stratified_halves
 from superagent.helper_api import reference
-from superagent.isolation import Bubblewrap
+from superagent.isolation import Bubblewrap, _nvidia_devices
 from superagent.llm.gateway import LOWER_EFFORT, TransportResponse, _is_reasoning_exhausted
 from superagent.llm.ledger import Ledger, NON_QUOTA_STATUSES, NO_BILLING_STATUSES
 from superagent.llm.schema import Field, validate
@@ -87,6 +87,19 @@ def test_bubblewrap_gpu_passthrough_args(tmp_path, monkeypatch):
     _, env1 = b1.command(job, ["s.py"], {"CUDA_VISIBLE_DEVICES": "0"}, inference=True)
     assert "CUDA_VISIBLE_DEVICES" not in env0
     assert env1.get("CUDA_VISIBLE_DEVICES") == "0"
+
+
+def test_training_isolation_maps_pci_order_and_uuid_to_device_minor(tmp_path):
+    proc, dev = tmp_path / "gpus", tmp_path / "dev"
+    dev.mkdir()
+    for address, uuid, minor in (("0000:01:00.0", "GPU-abc-1", 2), ("0000:21:00.0", "GPU-def-2", 3)):
+        (proc / address).mkdir(parents=True)
+        (proc / address / "information").write_text(f"GPU UUID: {uuid}\nDevice Minor: {minor}\n")
+        (dev / f"nvidia{minor}").touch()
+    expected = [dev / "nvidia3"]
+    assert _nvidia_devices(("1",), "PCI_BUS_ID", proc, dev) == expected
+    assert _nvidia_devices(("GPU-def",), None, proc, dev) == expected
+    assert _nvidia_devices((), None, proc, dev) == []
 
 
 def test_rank_proposals_multi_slots_target_none_and_draft_repair():

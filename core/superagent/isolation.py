@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .control.hardware import cuda_mask
 from .errors import InvalidInputError
 
 _NVIDIA_CTRL_DEVICES = (
@@ -18,6 +19,40 @@ _NVIDIA_CTRL_DEVICES = (
     "/dev/nvidia-modeset",
     "/dev/nvidia-caps",
 )
+
+
+def _nvidia_devices(mask, device_order, inventory=Path("/proc/driver/nvidia/gpus"), dev=Path("/dev")):
+    available = sorted(dev.glob("nvidia[0-9]*"))
+    # MIG instances share their physical GPU's node. CUDA enforces that mask.
+    if mask is None or any(device.startswith("MIG-") for device in mask):
+        return available
+    devices = []
+    for info in sorted(inventory.glob("*/information")):
+        try:
+            fields = dict(line.split(":", 1) for line in info.read_text().splitlines() if ":" in line)
+        except OSError:
+            continue
+        minor = fields.get("Device Minor", "").strip()
+        uuid = fields.get("GPU UUID", "").strip()
+        if minor.isdecimal() and uuid.startswith("GPU-"):
+            devices.append((uuid, dev / f"nvidia{minor}"))
+    selected = []
+    for token in mask:
+        if token.isdecimal():
+            index = int(token)
+            if devices and device_order == "PCI_BUS_ID":
+                if index < len(devices):
+                    selected.append(devices[index][1])
+            else:
+                selected.append(dev / f"nvidia{index}")
+        else:
+            matches = [node for uuid, node in devices if uuid.startswith(token)]
+            if len(matches) == 1:
+                selected.extend(matches)
+            elif not devices:
+                # Some containers already restrict /dev but omit the driver inventory.
+                selected.extend(available)
+    return [path for path in dict.fromkeys(selected) if path.exists()]
 
 
 class Bubblewrap:
@@ -53,30 +88,21 @@ class Bubblewrap:
                 p = Path(base)
                 if not p.exists():
                     continue
+                mounted = any(p.is_relative_to(r) for r in roots)
                 resolved = p.resolve()
                 if p.is_symlink():
                     if not any(resolved.is_relative_to(r) for r in roots):
                         self.runtime.extend(("--ro-bind", str(resolved), str(resolved)))
-                    self.runtime.extend(("--symlink", os.readlink(p), str(p)))
-                elif not any(p.is_relative_to(r) for r in roots):
+                    # A link inside /usr is already part of the read-only system mount.
+                    if not mounted:
+                        self.runtime.extend(("--symlink", os.readlink(p), str(p)))
+                elif not mounted:
                     self.runtime.extend(("--ro-bind", str(p), str(p)))
             for dev in _NVIDIA_CTRL_DEVICES:
                 if Path(dev).exists():
                     self.runtime.extend(("--dev-bind", dev, dev))
-            cuda_vis = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
-            gpu_nodes: list[Path] = []
-            if cuda_vis and all(tok.strip().isdigit() for tok in cuda_vis.split(",") if tok.strip()):
-                for tok in cuda_vis.split(","):
-                    t = tok.strip()
-                    if t:
-                        cand = Path(f"/dev/nvidia{t}")
-                        if cand.exists():
-                            gpu_nodes.append(cand)
-            else:
-                gpu_nodes = sorted(Path("/dev").glob("nvidia[0-9]*"))
-            for node in dict.fromkeys(gpu_nodes):
-                if node.exists():
-                    self.runtime.extend(("--dev-bind", str(node), str(node)))
+            for node in _nvidia_devices(cuda_mask(), os.environ.get("CUDA_DEVICE_ORDER")):
+                self.runtime.extend(("--dev-bind", str(node), str(node)))
         package = Path(__file__).resolve().parent
         self.runtime.extend(("--ro-bind", str(package), "/runtime/superagent", "--chdir", "/job"))
         self._preflight(forbidden)
@@ -128,7 +154,8 @@ class Bubblewrap:
             "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS",
         ]
         if self.num_gpus > 0:
-            pass_vars.extend(("CUDA_VISIBLE_DEVICES", "NVIDIA_VISIBLE_DEVICES", "VECLIB_MAXIMUM_THREADS", "TORCH_NUM_THREADS"))
+            pass_vars.extend(("CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER", "NVIDIA_VISIBLE_DEVICES",
+                              "VECLIB_MAXIMUM_THREADS", "TORCH_NUM_THREADS"))
         for name in pass_vars:
             if name in source_env:
                 env[name] = source_env[name]

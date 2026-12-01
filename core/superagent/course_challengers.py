@@ -123,12 +123,81 @@ def paired_text_difference(features, labels, numeric, categorical, text):
     return PairedTextDifference().fit(features, labels)
 
 
-def standalone_source(baseline_source, recipe):
+def load_pair_embedder(location):
+    import torch
+    from transformers import AutoModel, AutoTokenizer
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    if device == "cuda":
+        dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    else:
+        dtype = torch.float32
+    tokenizer = AutoTokenizer.from_pretrained(location, padding_side="left", local_files_only=True)
+    model = AutoModel.from_pretrained(location, local_files_only=True, torch_dtype=dtype).to(device).eval()
+    return tokenizer, model, device
+
+
+def pair_embedding_difference(left, right, embedder):
+    import numpy as np
+    import pandas as pd
+    import torch
+
+    tokenizer, model, device = embedder
+    keys, texts = pd.factorize(np.concatenate([left, right]))
+    batches = []
+    with torch.inference_mode():
+        for start in range(0, len(texts), 128):
+            batch = tokenizer(texts[start:start + 128].tolist(), padding=True, truncation=True,
+                              max_length=128, return_tensors="pt").to(device)
+            hidden = model(**batch).last_hidden_state[:, -1].float()
+            batches.append(torch.nn.functional.normalize(hidden, dim=-1).cpu().numpy())
+    vectors = np.concatenate(batches)
+    a, b = keys.reshape(2, -1)
+    return vectors[a] - vectors[b]
+
+
+class PairedTextEmbeddingBlend:
+    """Average the two pair predictions using different representations."""
+
+    def __init__(self, lexical, dense):
+        self.lexical = lexical
+        self.dense = dense
+
+    def predict(self, features):
+        columns = self.lexical.columns
+        left, right = (features[c].astype(str).to_numpy() for c in columns)
+        lexical = self.lexical.classifier.predict_proba(self.lexical._matrix(features))
+        semantic = self.dense.predict_proba(pair_embedding_difference(left, right, self.embedder))
+        return self.lexical.classifier.classes_[(lexical + semantic).argmax(axis=1)]
+
+
+def paired_text_embedding_blend(features, labels, numeric, categorical, text, *, model_dir, encoder_location):
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    lexical = PairedTextDifference().fit(features, labels)
+    embedder = load_pair_embedder(encoder_location)
+    left, right = (features[c].astype(str).to_numpy() for c in lexical.columns)
+    dense = make_pipeline(StandardScaler(with_mean=False),
+                          LogisticRegression(C=0.01, fit_intercept=False, max_iter=400))
+    dense.fit(pair_embedding_difference(left, right, embedder), labels)
+    # Reloads never access the original cache. Smoke tests use the same payload.
+    tokenizer, encoder, _ = embedder
+    target = model_dir / "encoder"
+    encoder.save_pretrained(target, safe_serialization=True)
+    tokenizer.save_pretrained(target)
+    return PairedTextEmbeddingBlend(lexical, dense)
+
+
+def standalone_source(baseline_source, recipe, *, encoder=None):
     """Replace the fitting function; the notebook-free package contains one training path."""
     implementations = {
         "categorical_tree_blend": (categorical_booster, CategoricalTreeBlend, categorical_tree_blend),
         "histogram_boosting": (histogram_boosting,),
         "paired_text_difference": (PairedTextDifference, paired_text_difference),
+        "paired_text_embedding_blend": (PairedTextDifference, load_pair_embedder, pair_embedding_difference,
+                                         PairedTextEmbeddingBlend, paired_text_embedding_blend),
     }
     parts = implementations[recipe]
     old = getsource(course_baseline.fit_estimator)
@@ -138,4 +207,22 @@ def standalone_source(baseline_source, recipe):
     new = new.replace(f"def {parts[-1].__name__}(", "def fit_estimator(", 1)
     if recipe == "categorical_tree_blend":
         new = old.replace("def fit_estimator(", "def fit_baseline(", 1) + "\n\n" + new
+    if recipe == "paired_text_embedding_blend":
+        if not encoder:
+            raise ValueError("A verified local encoder is required for the paired feature blend")
+        new = f"PAIR_EMBEDDER = {str(encoder)!r}\n\n" + new
+        baseline_source = baseline_source.replace(
+            "numeric, categorical, text)\n    model_dir.mkdir",
+            "numeric, categorical, text, model_dir=model_dir, encoder_location=PAIR_EMBEDDER)\n    model_dir.mkdir",
+        ).replace(
+            'json.dumps({"version": 1, "weight_files": ["model.joblib"]})',
+            'json.dumps({"version": 1, "weight_files": ["model.joblib", *sorted(\n'
+            '            p.relative_to(model_dir).as_posix() for p in (model_dir / "encoder").glob("*.safetensors"))]})',
+        ).replace(
+            'joblib.load(model_dir / "model.joblib")\n    output.mkdir',
+            'joblib.load(model_dir / "model.joblib")\n'
+            '    if isinstance(model, PairedTextEmbeddingBlend):\n'
+            '        model.embedder = load_pair_embedder(model_dir / "encoder")\n'
+            '    output.mkdir',
+        )
     return baseline_source.replace(old, new, 1)

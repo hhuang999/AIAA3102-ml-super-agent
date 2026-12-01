@@ -46,6 +46,29 @@ def test_catalog_mode_without_manifest(tmp_path):
     assert all(not e["pretrained"] for e in st.entries)
 
 
+def test_warmed_tabular_checkpoint_gets_an_offline_asset_for_cpu_candidates(tmp_path, monkeypatch):
+    from superagent.catalog import cached_model_hypotheses, stage_catalog_assets
+
+    snapshot = tmp_path / "snapshot"
+    snapshot.mkdir()
+    weight = snapshot / "tabicl-classifier-v2-20260212.ckpt"
+    weight.write_bytes(b"local weights")
+    (snapshot / "unrelated.ckpt").touch()
+    (tmp_path / "manifest.json").write_text(json.dumps({"entries": [
+        {"id": "tab_tabicl_incontext", "ok": True, "state": "forward_ok", "runner": sys.executable},
+    ]}))
+    monkeypatch.setattr("huggingface_hub.try_to_load_from_cache", lambda **kwargs: str(weight))
+    catalog = build_catalog("catalog", tmp_path, ["tabular"])
+    assets = stage_catalog_assets(catalog.entries, tmp_path / "staged", tmp_path)
+    mount, source = next(iter(assets.items()))
+    assert list(source.iterdir()) == [source / weight.name]
+    tabular = next(entry for entry in catalog.entries if entry["id"] == "tab_tabicl_incontext")
+    assert f"{mount}/{weight.name}" in tabular["example"]
+    assert "allow_auto_download=False" in tabular["example"]
+    hypotheses = cached_model_hypotheses(catalog.entries, ["tabular"], gpu=False)
+    assert len(hypotheses) == 1 and "tab_tabicl_incontext" in hypotheses[0]
+
+
 def test_open_mode_has_everything(tmp_path):
     st = build_catalog("open", tmp_path, [])
     assert len(st.entries) == len(load_catalog())

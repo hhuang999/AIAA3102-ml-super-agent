@@ -94,6 +94,12 @@ def implementation_rules(res: Resources, split_seed: int, val_fraction: float, *
         "Training continuation: use superagent.training.remaining_train_seconds() before each iteration to leave time for validation and full test predictions, and use resume_path() and save_checkpoint(...) with optimizer_steps, model_state and optimizer_state. Always emit predictions at each rung."
     )
     gpu_habits = GPU_HABITS if res.num_gpus > 0 else ""
+    text_pair = (
+        "\n- For a comparison task whose contract makes two same-role inputs interchangeable, compare scoring "
+        "both input orders with the predicted class orientation corrected. Check this on training-only folds "
+        "that keep repeated items together before paying for more seeds or adding a second architecture."
+        if include_torch else ""
+    )
     smoke_rule = smoke_mode_rule(res.smoke_seconds) if res.smoke_seconds > 0 else ""
     split = ("Use the validation partition, ID rules and metric in the authoritative task contract. Never substitute a generated split." if declared_split else f"If a dedicated validation file (such as ./data/val.csv) exists in ./data, evaluate VALIDATION_SCORE on that exact file without re-splitting; otherwise use a stratified split by label with validation fraction {val_fraction}.")
     score_rule = (
@@ -155,6 +161,7 @@ Common API pitfalls:
 - LightGBM early stopping is set with callbacks (lgb.early_stopping), not as a fit() argument.
 - XGBoost early_stopping_rounds is a constructor argument, not a fit() argument.
 - AdamW is imported from torch.optim.
+- For variable-length sequence inputs, pool each batch before concatenating embeddings, or pad the concatenated dimension consistently across batches.{text_pair}
 
 Running habits:{gpu_habits}
 - No progress bars. Do not enable per-batch logging of libraries.

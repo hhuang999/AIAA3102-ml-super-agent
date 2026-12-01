@@ -245,9 +245,10 @@ def run_task(
         spec = load_spec(task, paths.prepared)
         visible = paths.prepared
         manifest = None
-        if formal:
-            if spec is None:
-                raise InvalidInputError("single-model runs require task.yaml v1 and declared validation truth")
+        if formal and spec is None:
+            raise InvalidInputError("single-model runs require task.yaml v1 and declared validation truth")
+        isolated_course = course_budget and spec is not None and not formal
+        if formal or isolated_course:
             from .inputs import prepare_inputs
 
             manifest, prof = prepare_inputs(
@@ -282,7 +283,7 @@ def run_task(
             hib, source = _judge_direction(gateway, task_desc), "llm"
         direction = Direction(hib)
 
-        if not formal:
+        if manifest is None:
             prof = profile(visible, cfg["profiler"])
         sample = paths.prepared / SAMPLE_NAME
         sample_path = sample if sample.exists() and spec is None else None
@@ -290,7 +291,16 @@ def run_task(
             log.warning("data/%s not found: prediction file format checks are skipped", SAMPLE_NAME)
         mode = str(cfg["pretrained"]["mode"])
         local_dir = str(cfg["pretrained"]["local_dir"])
-        cat = build_catalog("catalog" if formal and mode != "off" else mode, local_dir, prof.modalities)
+        cat = build_catalog("catalog" if (formal or isolated_course) and mode != "off" else mode, local_dir, prof.modalities)
+        course_assets = {}
+        if isolated_course:
+            from .catalog import render, stage_catalog_assets
+
+            # Course workers run offline. Only present prediction models with
+            # verified weights that can be bound into the training namespace.
+            cat.entries = [entry for entry in cat.entries if not entry.get("pretrained") or entry.get("snapshot")]
+            course_assets = stage_catalog_assets(cat.entries, out / "method_assets", local_dir)
+            cat.text = render(cat.entries, "catalog" if mode != "off" else "off")
         from .knowledge import read_cards
         if not formal:
             cards = read_cards(task, prof.modalities)
@@ -315,6 +325,11 @@ def run_task(
             ctx.stop_reason = "interrupted"
         ctx.task_spec = spec
         from .llm.ledger import fingerprint
+        if isolated_course:
+            from .isolation import Bubblewrap
+
+            executor.isolation = Bubblewrap(visible, out / "input_views/inference", task,
+                                            assets=course_assets, num_gpus=executor.num_gpus)
         if formal:
             from importlib.metadata import PackageNotFoundError, version
             from dataclasses import asdict

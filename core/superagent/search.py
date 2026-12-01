@@ -151,13 +151,16 @@ class SearchController:
             n_drafts = min(n_drafts, int(ctx.cfg["resources"]["parallel"]))
         backbones = []
         paid_slots = int(s["max_drafts"]) - len(recipes)
-        if recipes and paid_slots > 0 and ctx.cfg["resources"]["num_gpus"] > 0:
+        if recipes and paid_slots > 0:
             from .catalog import cached_model_hypotheses
 
             # Leave an open-ended root when there is room for more than one paid draft.
-            backbones = cached_model_hypotheses(ctx.catalog_entries, ctx.modalities)[:max(1, paid_slots - 1)]
+            backbones = cached_model_hypotheses(ctx.catalog_entries, ctx.modalities,
+                                               gpu=ctx.cfg["resources"]["num_gpus"] > 0)[:max(1, paid_slots - 1)]
         initial_recipes = recipes[:n_drafts]
-        if backbones and len(initial_recipes) == n_drafts and n_drafts > 1 and getattr(ctx.control, "name", None) == "adaptive":
+        if (backbones and len(initial_recipes) == n_drafts and n_drafts > 1
+                and "paired_text_embedding_blend" not in initial_recipes
+                and getattr(ctx.control, "name", None) == "adaptive"):
             state = build_state(ctx)
             need, _ = ctx.control.estimate("draft", state)
             if need <= state.usable_secs:

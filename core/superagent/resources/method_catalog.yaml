@@ -110,11 +110,15 @@
   library: "tabicl"
   hub_id: null
   fetch: warmup
+  cache_artifact:
+    hub_id: jingang/TabICL
+    filename: tabicl-classifier-v2-20260212.ckpt
   example: |
     import numpy as np
     from tabicl import TabICLClassifier
     X_tr = np.random.rand(200, 5); y_tr = (X_tr[:, 0] > 0.5).astype(int); X_te = np.random.rand(20, 5)
-    clf = TabICLClassifier(n_estimators=4, device="cuda" if __import__("torch").cuda.is_available() else "cpu")
+    clf = TabICLClassifier(n_estimators=4, checkpoint_version="tabicl-classifier-v2-20260212.ckpt",
+                           model_path=None, device="cuda" if __import__("torch").cuda.is_available() else "cpu")
     clf.fit(X_tr, y_tr)
     proba = clf.predict_proba(X_te)
     print(proba.shape)

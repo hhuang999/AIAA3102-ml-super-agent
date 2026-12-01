@@ -9,11 +9,14 @@ import pandas as pd
 import torch
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
-from sklearn.model_selection import GroupShuffleSplit
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import GroupShuffleSplit, StratifiedGroupKFold
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 from torch.optim import AdamW
 from transformers import AutoModelForSequenceClassification, AutoTokenizer, get_linear_schedule_with_warmup
 
-from superagent.course_challengers import PairedTextDifference
+from superagent.course_challengers import PairedTextDifference, load_pair_embedder, pair_embedding_difference
 
 
 def item_groups(features):
@@ -24,11 +27,11 @@ def item_groups(features):
     return connected_components(graph, directed=False)[1][ends[0]]
 
 
-def encoder_predictions(model_path, tokenizer, left, right, y, fit, held, seed, batch_size, epochs):
+def encoder_predictions(model_path, tokenizer, left, right, y, fit, held, seed, batch_size, epochs, *, swap=False):
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     model = AutoModelForSequenceClassification.from_pretrained(
-        model_path, num_labels=2, local_files_only=True, attn_implementation="sdpa",
+        model_path, num_labels=2, local_files_only=True,
     ).cuda()
     optimizer = AdamW(model.parameters(), lr=2e-5)
     steps = int(np.ceil(len(fit) / batch_size)) * epochs
@@ -36,8 +39,9 @@ def encoder_predictions(model_path, tokenizer, left, right, y, fit, held, seed, 
     dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
 
     def tokens(idx, reverse):
-        a, b = (right, left) if reverse else (left, right)
-        return tokenizer(a[idx].tolist(), b[idx].tolist(), padding=True, truncation=True, max_length=96,
+        a = np.where(reverse, right[idx], left[idx])
+        b = np.where(reverse, left[idx], right[idx])
+        return tokenizer(a.tolist(), b.tolist(), padding=True, truncation=True, max_length=96,
                          pad_to_multiple_of=8, return_tensors="pt").to("cuda")
 
     model.train()
@@ -45,10 +49,11 @@ def encoder_predictions(model_path, tokenizer, left, right, y, fit, held, seed, 
         order = rng.permutation(fit)
         for start in range(0, len(order), batch_size):
             idx = order[start:start + batch_size]
+            reverse = rng.random(len(idx)) < .5 if swap else False
             optimizer.zero_grad(set_to_none=True)
-            target = torch.as_tensor(y[idx], dtype=torch.long, device="cuda")
+            target = torch.as_tensor(np.where(reverse, 1 - y[idx], y[idx]), dtype=torch.long, device="cuda")
             with torch.autocast("cuda", dtype=dtype, enabled=dtype != torch.float32):
-                loss = model(**tokens(idx, False), labels=target).loss
+                loss = model(**tokens(idx, reverse), labels=target).loss
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
@@ -91,16 +96,28 @@ def main():
     parser.add_argument("--max-fit-rows", type=int, default=2800)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--epochs", type=int, default=2)
+    parser.add_argument("--swap-ablation", action="store_true",
+                        help="Compare fixed-seed training with and without random pair reversal")
+    parser.add_argument("--frozen-embedding", action="store_true",
+                        help="Compare last-token embeddings from an independently applied frozen model")
+    parser.add_argument("--disjoint-folds", action="store_true",
+                        help="Evaluate each comparison group exactly once")
     args = parser.parse_args()
     df = pd.read_csv(args.train_csv, dtype=str, keep_default_na=False, usecols=[*args.fields, args.target])
     features = df[args.fields]
     classes, y = np.unique(df[args.target], return_inverse=True)
     if len(classes) != 2 or not torch.cuda.is_available():
         parser.error("this experiment requires a binary task and CUDA")
-    tokenizer = AutoTokenizer.from_pretrained(args.local_model, local_files_only=True)
     groups = item_groups(features)
     left, right = (features[c].to_numpy() for c in args.fields)
-    splits = GroupShuffleSplit(n_splits=args.splits, test_size=.2, random_state=1201)
+    if args.frozen_embedding:
+        start = time.monotonic()
+        embeddings = pair_embedding_difference(left, right, load_pair_embedder(args.local_model))
+        embedding_seconds = time.monotonic() - start
+    else:
+        tokenizer = AutoTokenizer.from_pretrained(args.local_model, local_files_only=True)
+    splits = (StratifiedGroupKFold(n_splits=args.splits, shuffle=True, random_state=1201)
+              if args.disjoint_folds else GroupShuffleSplit(n_splits=args.splits, test_size=.2, random_state=1201))
     for split, (fit, held) in enumerate(splits.split(features, y, groups)):
         rng = np.random.default_rng(1201 + split)
         fit = rng.permutation(fit)[:args.max_fit_rows]
@@ -109,15 +126,33 @@ def main():
         linear = lexical.classifier.predict_proba(lexical._matrix(features.iloc[held]))[:, 1]
         timing = {"tfidf": time.monotonic() - start}
         results = {"tfidf": linear}
-        for seed in (42, 203):
+        if args.frozen_embedding:
+            start = time.monotonic()
+            ranker = make_pipeline(StandardScaler(with_mean=False),
+                                   LogisticRegression(C=0.01, fit_intercept=False, max_iter=400))
+            dense = ranker.fit(embeddings[fit], y[fit]).predict_proba(embeddings[held])[:, 1]
+            results.update(embedding=dense, embedding_tfidf=(dense + linear) / 2)
+            timing.update(embedding_all_rows=embedding_seconds, embedding_head=time.monotonic() - start)
+            print(json.dumps(dict(split=split, fit_rows=len(fit), held_rows=len(held), seconds=timing,
+                                  models={key: evaluate(p, linear, y[held], groups[held])
+                                          for key, p in results.items()})), flush=True)
+            continue
+        arms = (("42", 42, False), ("swap", 42, True)) if args.swap_ablation else (
+            ("42", 42, False), ("203", 203, False),
+        )
+        for name, seed, swap in arms:
             start = time.monotonic()
             forward, both = encoder_predictions(args.local_model, tokenizer, left, right, y, fit, held, seed,
-                                               args.batch_size, args.epochs)
-            results[f"forward_{seed}"] = forward
-            results[f"both_{seed}"] = both
-            timing[f"encoder_{seed}"] = time.monotonic() - start
-        results["seed_mean"] = (results["both_42"] + results["both_203"]) / 2
-        results["seed_mean_tfidf"] = (results["seed_mean"] + linear) / 2
+                                               args.batch_size, args.epochs, swap=swap)
+            results[f"forward_{name}"] = forward
+            results[f"both_{name}"] = both
+            timing[f"encoder_{name}"] = time.monotonic() - start
+        if args.swap_ablation:
+            results["baseline_tfidf"] = (results["both_42"] + linear) / 2
+            results["swap_tfidf"] = (results["both_swap"] + linear) / 2
+        else:
+            results["seed_mean"] = (results["both_42"] + results["both_203"]) / 2
+            results["seed_mean_tfidf"] = (results["seed_mean"] + linear) / 2
         reference = results["both_42"]
         print(json.dumps(dict(split=split, fit_rows=len(fit), held_rows=len(held), held_groups=len(set(groups[held])),
                               seconds=timing, models={key: evaluate(p, reference, y[held], groups[held])
