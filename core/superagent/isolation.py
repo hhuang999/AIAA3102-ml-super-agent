@@ -56,10 +56,15 @@ def _nvidia_devices(mask, device_order, inventory=Path("/proc/driver/nvidia/gpus
 
 
 class Bubblewrap:
-    def __init__(self, training: Path, inference: Path, forbidden: Path, *, assets=None, num_gpus: int = 0):
+    def __init__(self, training: Path, inference: Path, forbidden: Path, *, assets=None,
+                 num_gpus: int = 0, smoke_inputs: Path | None = None):
         self.training = training
         self.inference = inference
         self.assets = assets or {}
+        self.smoke_files = {
+            path.relative_to(smoke_inputs).as_posix(): path
+            for path in smoke_inputs.rglob("*") if path.is_file()
+        } if smoke_inputs is not None else {}
         self.num_gpus = int(num_gpus or 0)
         self.binary = shutil.which("bwrap")
         if sys.platform != "linux" or not self.binary:
@@ -134,6 +139,9 @@ class Bubblewrap:
         command = self.runtime.copy()
         command.extend(("--ro-bind", str(self.inference if inference else self.training), "/job/data"))
         if not inference:
+            if source_env.get("SUPERAGENT_SMOKE") == "1":
+                for name, path in self.smoke_files.items():
+                    command.extend(("--ro-bind", str(path), f"/job/data/{name}"))
             for target, source in self.assets.items():
                 command.extend(("--ro-bind", str(source), target))
         for name in ("solution.py", "verify_inference.py", "check.py", "model"):
@@ -144,7 +152,7 @@ class Bubblewrap:
             if (job / name).is_dir():
                 command.extend(("--bind", str(job / name), f"/job/{name}"))
         env = {
-            "PATH": "/usr/bin:/bin", "HOME": "/home/agent", "LANG": "C.UTF-8",
+            "PATH": "/usr/bin:/bin", "HOME": "/home/agent", "USER": "agent", "LANG": "C.UTF-8",
             "PYTHONPATH": "/runtime", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
             "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
         }

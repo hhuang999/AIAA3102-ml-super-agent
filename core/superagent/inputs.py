@@ -43,6 +43,24 @@ class InputManifest:
         }
 
 
+def _smoke_test_view(training, destination, binding, sample, sample_df, id_column, limit=200):
+    """Expose matching test features and template IDs during the short trial."""
+    if binding.format != "csv" or len(sample_df) <= limit:
+        return
+    remaining = limit
+    ids = set()
+    for name in binding.paths:
+        rows = frame(training / name, nrows=remaining)
+        target = destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        rows.to_csv(target, index=False)
+        ids.update(rows[binding.id])
+        remaining -= len(rows)
+    target = destination / sample
+    target.parent.mkdir(parents=True, exist_ok=True)
+    sample_df.loc[sample_df[id_column].isin(ids)].to_csv(target, index=False)
+
+
 def _implicit(raw, prepared):
     val = raw["validation"]
     if val["format"] == "csv" and all(
@@ -201,6 +219,7 @@ def prepare_inputs(task, prepared, spec, root, *, profile_config):
         (inference / sample).parent.mkdir(parents=True, exist_ok=True)
         sample_df.to_csv(inference / sample, index=False)
         shutil.copytree(inference, training, dirs_exist_ok=True)
+        _smoke_test_view(training, root / "smoke", splits["test"], sample, sample_df, spec.columns[0])
         manifest = InputManifest(1, sample, splits)
         atomic_write_json(training / "input_manifest.json", manifest.payload())
         atomic_write_json(inference / "input_manifest.json", manifest.payload(inference=True))

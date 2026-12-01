@@ -58,8 +58,8 @@ def relative(value):
     return path
 
 
-def frame(path):
-    return pd.read_csv(path, dtype=str, keep_default_na=False)
+def frame(path, *, nrows=None):
+    return pd.read_csv(path, dtype=str, keep_default_na=False, nrows=nrows)
 
 
 @dataclass

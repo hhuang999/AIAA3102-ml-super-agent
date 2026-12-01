@@ -159,7 +159,7 @@ class SearchController:
                                                gpu=ctx.cfg["resources"]["num_gpus"] > 0)[:max(1, paid_slots - 1)]
         initial_recipes = recipes[:n_drafts]
         if (backbones and len(initial_recipes) == n_drafts and n_drafts > 1
-                and "paired_text_embedding_blend" not in initial_recipes
+                and not {"paired_text_embedding_blend", "paired_cross_encoder"}.intersection(initial_recipes)
                 and getattr(ctx.control, "name", None) == "adaptive"):
             state = build_state(ctx)
             need, _ = ctx.control.estimate("draft", state)

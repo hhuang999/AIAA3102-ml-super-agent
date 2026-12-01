@@ -1,6 +1,7 @@
 """Standalone training alternatives for the bundled course classifier."""
 
 from inspect import getsource
+from pathlib import Path
 
 from . import course_baseline
 from .course_baseline import fit_estimator as fit_baseline
@@ -192,6 +193,11 @@ def paired_text_embedding_blend(features, labels, numeric, categorical, text, *,
 
 def standalone_source(baseline_source, recipe, *, encoder=None):
     """Replace the fitting function; the notebook-free package contains one training path."""
+    if recipe == "paired_cross_encoder":
+        if not encoder:
+            raise ValueError("A verified joint encoder is required for the paired classifier")
+        template = Path(__file__).with_name("course_pair_classifier.py").read_text(encoding="utf-8")
+        return template.replace("PRETRAINED_ENCODER = None", f"PRETRAINED_ENCODER = {str(encoder)!r}", 1)
     implementations = {
         "categorical_tree_blend": (categorical_booster, CategoricalTreeBlend, categorical_tree_blend),
         "histogram_boosting": (histogram_boosting,),

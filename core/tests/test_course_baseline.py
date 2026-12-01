@@ -80,6 +80,36 @@ def test_paired_challenger_uses_shape_not_task_names(tmp_path, field_count, clas
     assert ("paired_text_difference" in course_draft_recipes(ctx)) == has_challenger
 
 
+def test_cached_pair_classifier_uses_shared_items_and_the_correct_weights(tmp_path, monkeypatch):
+    items = [f"short writing number {i}" for i in range(100)]
+    frame = pd.DataFrame({"one": items, "two": items[1:] + items[:1]})
+    ctx = context_with_table(tmp_path, frame)
+    monkeypatch.setattr(ctx, "resources", lambda: SimpleNamespace(num_gpus=1))
+    ctx.catalog_entries = [{"id": "text_deberta_v3_base_finetune", "sandbox_path": "/assets/joint"},
+                           {"id": "text_qwen3_embedding_features", "sandbox_path": "/assets/semantic"}]
+    assert course_draft_recipes(ctx) == ("baseline", "paired_cross_encoder", "paired_text_embedding_blend")
+    source = Operators(ctx).draft(ctx.tree.root, "paired_cross_encoder").node.code
+    assert "PRETRAINED_ENCODER = '/assets/joint'" in source
+    assert "/assets/semantic" not in source
+
+
+def test_pair_calibration_keeps_items_together_and_requires_a_paired_improvement():
+    import numpy as np
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    from superagent.course_pair_classifier import calibration_partition, use_reversed_order
+
+    first = [f"{i}a" for i in range(60)] * 4
+    second = [f"{i}b" for i in range(60)] * 4
+    frame = pd.DataFrame({"a": first + second, "b": second + first})
+    y = np.r_[np.ones(len(first)), np.zeros(len(second))]
+    fit, held = calibration_partition(frame, y)
+    assert len(held) >= 32
+    assert set(frame.iloc[fit].to_numpy().ravel()).isdisjoint(frame.iloc[held].to_numpy().ravel())
+    assert use_reversed_order(np.full(len(y), .51), 1 - y, y)
+    assert not use_reversed_order(y, y, y)
+
+
 def test_item_offsets_follow_comparison_direction_and_preserve_cold_start():
     from superagent.course_challengers import PairedTextDifference
 

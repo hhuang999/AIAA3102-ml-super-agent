@@ -81,12 +81,36 @@ def test_bubblewrap_gpu_passthrough_args(tmp_path, monkeypatch):
     job = tmp_path / "job"
     for d in (tr, inf, forb, job, job / "out", job / "work"):
         d.mkdir(parents=True, exist_ok=True)
-    b0 = Bubblewrap(tr, inf, forb, num_gpus=0)
+    smoke = tmp_path / "smoke"
+    smoke.mkdir()
+    (smoke / "template.csv").touch()
+    b0 = Bubblewrap(tr, inf, forb, num_gpus=0, smoke_inputs=smoke)
     b1 = Bubblewrap(tr, inf, forb, num_gpus=1)
     _, env0 = b0.command(job, ["s.py"], {"CUDA_VISIBLE_DEVICES": "0"}, inference=True)
     _, env1 = b1.command(job, ["s.py"], {"CUDA_VISIBLE_DEVICES": "0"}, inference=True)
     assert "CUDA_VISIBLE_DEVICES" not in env0
     assert env1.get("CUDA_VISIBLE_DEVICES") == "0"
+    assert env0["USER"] == env1["USER"] == "agent"
+    for inference, flag, present in ((False, "1", True), (False, "0", False), (True, "1", False)):
+        command, _ = b0.command(job, ["s.py"], {"SUPERAGENT_SMOKE": flag}, inference=inference)
+        assert ("/job/data/template.csv" in command) is present
+
+
+def test_smoke_csv_preserves_first_feature_ids_and_supplied_template_order(tmp_path):
+    from superagent.contract import frame
+    from superagent.inputs import Binding, _smoke_test_view
+
+    full, smoke = tmp_path / "full", tmp_path / "smoke"
+    (full / "shards").mkdir(parents=True)
+    paths = tuple(f"shards/{i}.csv" for i in range(3))
+    for path, ids in zip(paths, (["001", "002"], ["003", "004"], ["005"])):
+        pd.DataFrame({"row_id": ids, "value": "a,b"}).to_csv(full / path, index=False)
+    binding = Binding("csv", paths, "row_id", None, ("value",), ())
+    template = pd.DataFrame({"id": ["005", "003", "001", "004", "002"], "label": "0"})
+    _smoke_test_view(full, smoke, binding, "submission/sample.csv", template, "id", limit=3)
+    assert [frame(smoke / name).row_id.tolist() for name in paths] == [["001", "002"], ["003"], []]
+    assert frame(smoke / "submission/sample.csv").id.tolist() == ["003", "001", "002"]
+    assert frame(full / paths[-1]).row_id.tolist() == ["005"]
 
 
 def test_training_isolation_maps_pci_order_and_uuid_to_device_minor(tmp_path):

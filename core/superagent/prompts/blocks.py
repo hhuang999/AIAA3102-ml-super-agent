@@ -77,7 +77,7 @@ def _time_lines(res: Resources) -> str:
 
 
 def smoke_mode_rule(seconds: float) -> str:
-    return f"""10. Smoke mode. When the environment variable SUPERAGENT_SMOKE equals "1", run the complete pipeline on a tiny subset so that it finishes well within {int(seconds)} seconds: at most 200 training samples (keep at least two samples of every class where possible), at most 200 test samples, one epoch or a few iterations, no hyperparameter search. Write all output files as usual. Without this variable, use all data. The agent runs every script in smoke mode first and skips the full run when the smoke run fails.
+    return f"""10. Smoke mode. When SUPERAGENT_SMOKE equals "1", finish the complete pipeline within {int(seconds)} seconds. Fit at most 200 training samples (keep at least two of every class where possible), for one epoch or a few iterations. Predict the IDs in the supplied submission template, in its order. An isolated CSV smoke run supplies matching test features and template. Write all output files. A full run uses all data.
 """
 
 
@@ -97,7 +97,10 @@ def implementation_rules(res: Resources, split_seed: int, val_fraction: float, *
     text_pair = (
         "\n- For a comparison task whose contract makes two same-role inputs interchangeable, compare scoring "
         "both input orders with the predicted class orientation corrected. Check this on training-only folds "
-        "that keep repeated items together before paying for more seeds or adding a second architecture."
+        "that keep repeated items together. Swap raw examples and their labels before tokenization. "
+        "For separate encoders, pool with each side's own attention mask before combining the vectors. "
+        "Measure time per epoch and the training-fold learning curve. While the held-fold metric is still "
+        "improving, budget the remaining updates for one well-trained encoder before multiplying seeds or folds."
         if include_torch else ""
     )
     smoke_rule = smoke_mode_rule(res.smoke_seconds) if res.smoke_seconds > 0 else ""

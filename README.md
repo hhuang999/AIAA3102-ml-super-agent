@@ -27,9 +27,12 @@ The course profile enforces a task-wide RMB 19 ceiling. For structured data it c
 histogram boosting and, when categorical features and CatBoost are available, an
 equal average of CatBoost and ExtraTrees probabilities. For binary comparisons of two
 text fields it can learn signed lexical features and training-only adjustments for
-recurring items. A GPU run with verified, modality-matched cached models can reserve
-a parallel draft for a pretrained approach. The agent chooses a backbone using the task
-description, training data and available resources.
+recurring items. On small binary datasets where items occur in both text fields,
+a GPU worker can fine-tune a cached joint encoder for up to four epochs. It tests
+whether reversing input order improves prediction on disjoint groups of training
+items, then includes the held groups in subsequent training. The classifier,
+tokenizer and selected inference rule travel together in the frozen package.
+Other pretrained drafts use the task description, training data and available resources.
 
 Core scores candidates on the supplied validation IDs and verifies saved-model inference.
 For hard-label course submissions each validation half ranks candidates and picks two

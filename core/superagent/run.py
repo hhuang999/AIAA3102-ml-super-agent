@@ -329,7 +329,8 @@ def run_task(
             from .isolation import Bubblewrap
 
             executor.isolation = Bubblewrap(visible, out / "input_views/inference", task,
-                                            assets=course_assets, num_gpus=executor.num_gpus)
+                                            assets=course_assets, num_gpus=executor.num_gpus,
+                                            smoke_inputs=out / "input_views/smoke")
         if formal:
             from importlib.metadata import PackageNotFoundError, version
             from dataclasses import asdict
@@ -387,6 +388,7 @@ def run_task(
                 task / "data",
                 assets=assets,
                 num_gpus=int(cfg["resources"]["num_gpus"]),
+                smoke_inputs=out / "input_views/smoke",
             )
         # The prepared dataset is stable for the lifetime of this run; promotions never cross runs.
         ctx.flags["trial_environment"]=fingerprint([str(out),spec.signature if spec else raw_desc,

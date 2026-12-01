@@ -55,17 +55,26 @@ def course_draft_recipes(ctx: RunContext) -> tuple[str, ...]:
                                 recipes.append("categorical_tree_blend")
                             recipes.append("histogram_boosting")
                         elif len(text) == len(sample.columns) == 2 and len(ctx.task_spec.classes) == 2:
-                            encoder = next((e["sandbox_path"] for e in ctx.catalog_entries
-                                            if e.get("id") == "text_qwen3_embedding_features" and e.get("sandbox_path")), None)
-                            if encoder and ctx.resources().num_gpus:
+                            available = {e["id"]: e["sandbox_path"] for e in ctx.catalog_entries if e.get("sandbox_path")}
+                            methods = (("text_deberta_v3_base_finetune", "paired_cross_encoder"),
+                                       ("text_qwen3_embedding_features", "paired_text_embedding_blend"))
+                            if available and ctx.resources().num_gpus:
                                 pairs = pd.read_csv(train, nrows=20_001, dtype=str, keep_default_na=False,
                                                     usecols=text)
                                 left, right = (set(pairs[c].str.strip().str.casefold()) - {""} for c in text)
                                 shared = len(left & right)
                                 if len(pairs) <= 20_000 and shared >= max(8, .03 * min(len(left), len(right))):
-                                    recipes.append("paired_text_embedding_blend")
-                                    ctx.flags["course_pair_encoder"] = encoder
-                            recipes.append("paired_text_difference")
+                                    excerpts = pd.concat([sample[c] for c in text], ignore_index=True)
+                                    latin = excerpts.str.count(r"[A-Za-z]").sum()
+                                    letters = excerpts.str.count(r"[^\W\d_]").sum()
+                                    for asset, recipe in methods:
+                                        if asset in available and (recipe != "paired_cross_encoder" or latin > .8 * letters):
+                                            recipes.append(recipe)
+                                            ctx.flags.setdefault("course_pair_encoders", {})[recipe] = available[asset]
+                            # The embedding blend already fits the signed lexical model. Keep an open root
+                            # for generated methods when both trainable and frozen encoders are available.
+                            if not {"paired_cross_encoder", "paired_text_embedding_blend"}.issubset(recipes):
+                                recipes.append("paired_text_difference")
             ctx.flags["course_draft_recipes"] = tuple(recipes)
         return ctx.flags["course_draft_recipes"]
 
@@ -282,13 +291,14 @@ class Operators:
             plans = {"baseline": "Fit character TF-IDF and logistic regression, or ExtraTrees on structured fields.",
                      "categorical_tree_blend": "Average native CatBoost and one-hot ExtraTrees class probabilities.",
                      "histogram_boosting": "Test histogram gradient boosting with native categorical splits.",
+                     "paired_cross_encoder": "Fine-tune one joint pair classifier; check order reversal on held training items.",
                      "paired_text_embedding_blend": "Blend lexical and cached semantic representations of two same-role text fields.",
                      "paired_text_difference": "Fit signed text differences and training-only residual offsets for recurring items."}
             code = baseline.read_text(encoding="utf-8")
             if not is_course_baseline(code):
                 raise ValueError("The supplied course baseline changed after recipe selection")
             if recipe != "baseline":
-                code = standalone_source(code, recipe, encoder=ctx.flags.get("course_pair_encoder"))
+                code = standalone_source(code, recipe, encoder=ctx.flags.get("course_pair_encoders", {}).get(recipe))
             node = self._new_node(node_id, "draft", root, plans[recipe], code)
             return GenOutcome(node, "draft", {"codegen": "course_baseline", "course_recipe": recipe})
         if recipe is None and ctx.task_spec and baseline.is_file():
