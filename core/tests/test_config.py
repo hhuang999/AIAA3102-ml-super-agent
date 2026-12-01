@@ -35,7 +35,8 @@ def test_shipped_provider_routes(preset):
     assert (llm["base_url"], llm["api_key_env"]) == ("https://api.deepseek.com", "DEEPSEEK_API_KEY")
     assert llm["generation"]["model"] == llm["judgement"]["model"] == "deepseek-flash"
     vector = cfg["experience"]["vector"]
-    assert cfg["experience"]["enabled"] and vector["enabled"]
+    assert cfg["experience"]["enabled"]
+    assert vector["enabled"] is (not llm["course_tariff"])
     assert (vector["backend"], vector["model"]) == ("local", "Qwen/Qwen3-Embedding-0.6B")
 
 
