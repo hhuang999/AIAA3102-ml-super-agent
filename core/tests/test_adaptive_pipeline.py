@@ -155,7 +155,8 @@ def test_course_plateau_leases_a_new_root_and_warning_only_records(tmp_path):
     next_action, _ = ctrl.choose(after, reserve=False)
     assert next_action is None or next_action.action != "draft"
     assert ctrl.patience.last_progress["nodes"] == 1 and ctrl.patience.window_start["nodes"] == 9
-    assert ctrl.should_finish(replace(after, cost=19)).allow
+    assert not ctrl.should_finish(replace(after, cost=19)).allow
+    assert ctrl.should_finish(replace(after, cost=19.000001)).allow
 
 
 def test_course_tail_refuses_only_unaffordable_actions_and_reuses_released_room(tmp_path):
