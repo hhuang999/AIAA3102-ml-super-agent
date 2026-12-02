@@ -29,7 +29,8 @@ On the course server, `adapter/scripts/course_release.sh` binds the launch to a 
 checkout under its full commit SHA and checks the deployment's input hashes.
 It records the launch in the task's run directory and uses a user systemd scope
 to bound the entry process and its children to 24 hours. Core gets 23.5 hours,
-including its own 15-minute publication reserve.
+including its own 15-minute publication reserve. The wrapper creates a separate
+short temporary path for each task and checks that worker sockets can use it.
 
 The course profile charges RMB 1 per million input tokens and RMB 4 per million output tokens.
 RMB 18.05 triggers a warning. After sustained validation stagnation the next available search

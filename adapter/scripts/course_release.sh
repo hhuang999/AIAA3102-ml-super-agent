@@ -15,12 +15,14 @@ case "$task" in
     headlines_ctr_clean)
         [[ $gpu_list =~ ^GPU-[0-9a-f-]+,GPU-[0-9a-f-]+$ && ${gpu_list%,*} != "${gpu_list#*,}" ]]
         num_gpus=2
+        temp_tag=title
         extra=()
         ;;
     in_vehicle_coupon_recommendation)
         [[ $gpu_list == - ]]
         gpu_list=''
         num_gpus=0
+        temp_tag=coupon
         extra=(--trust-pickle)
         ;;
     *) printf 'unknown deployed task: %s\n' "$task" >&2; exit 2 ;;
@@ -42,10 +44,16 @@ systemctl --user show-environment >/dev/null
 
 run_dir="$deploy_dir/runs/$task"
 mkdir "$run_dir"
-export TMPDIR="$run_dir/tmp"
-mkdir "$TMPDIR"
 set -C
 exec > "$run_dir/entry.log" 2>&1
+temp_root=$(cd "${SUPERAGENT_TMP_ROOT:-$(dirname "$deploy_dir")}" && pwd -P)
+TMPDIR=$(mktemp -d "$temp_root/.sa-${sha:0:8}-$temp_tag.XXXXXX")
+export TMPDIR
+printf '%s\n' "$TMPDIR" > "$run_dir/tmpdir"
+# PyTorch workers use UNIX sockets whose addresses are limited to 107 bytes.
+"$SUPERAGENT_PYTHON" -c 'from multiprocessing.connection import Listener
+with Listener(family="AF_UNIX"):
+    pass'
 
 # Leave 30 minutes outside Core for UI preparation and delivery collection.
 # Core reserves 900 seconds of its own budget for model publication.
