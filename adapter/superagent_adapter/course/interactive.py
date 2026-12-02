@@ -100,7 +100,7 @@ def core_cost_policy(config_path):
 
 
 def resolve_resources(args, defaults, *, detected_gpus=None, detected_cpus=None):
-    """Choose 4 GPUs + maximum dedicated-GPU parallelism by default, honoring explicit CLI overrides."""
+    """Resolve CLI overrides against the profile and visible hardware; return only changed flags."""
     ensure_core_importable()
     from superagent.control.hardware import available_cpus, detect_gpus
 
@@ -123,13 +123,14 @@ def resolve_resources(args, defaults, *, detected_gpus=None, detected_cpus=None)
         default_gpus = int(defaults['num_gpus'])
         chosen['num_gpus'] = min(default_gpus, detected_gpus)
 
+    cpu_slots = max(1, detected_cpus // 2)
     given_parallel = getattr(args, 'parallel', None)
     if given_parallel is not None:
         chosen['parallel'] = max(1, int(given_parallel))
     elif chosen['num_gpus'] > 0:
-        chosen['parallel'] = max(1, min(chosen['num_gpus'], max(1, detected_cpus // 2)))
+        chosen['parallel'] = min(chosen['num_gpus'], cpu_slots)
     else:
-        chosen['parallel'] = max(1, min(int(defaults['parallel']), max(1, detected_cpus // 2)))
+        chosen['parallel'] = max(1, min(int(defaults['parallel']), cpu_slots))
 
     given_cpus = getattr(args, 'num_cpus', None)
     if given_cpus is not None:
@@ -241,6 +242,34 @@ def ask_resources(page, args, defaults, *, base_defaults=None):
         if int(value) != baseline[name]:
             extra += [flag, value]
     return extra, chosen
+
+
+def select_run_resources(page, args):
+    """Return Core flags, including an empty list for defaults, or None on cancellation."""
+    defaults = core_defaults(args.core_config)
+    extra, chosen = resolve_resources(args, defaults)
+    cost_policy = core_cost_policy(args.core_config)
+    page.say('默认资源：' + '，'.join(f'{label} {chosen[name]}' for name, _, label, _ in RESOURCE_OPTIONS))
+    if cost_policy['mode'] == 'enforce' and cost_policy['limit'] > 0:
+        if cost_policy['stop_on_warning']:
+            page.say(
+                f'预算策略：达到 ¥{cost_policy["warn_limit"]:g} 预警时停止开启新分支并收尾'
+                f'（硬上限 ¥{cost_policy["limit"]:g} {cost_policy["currency"]}）。'
+            )
+        else:
+            page.say(
+                f'课程硬上限 ¥{cost_policy["limit"]:g} {cost_policy["currency"]}。'
+                f'¥{cost_policy["warn_limit"]:g} 记预警，每次请求和重试先预留额度。'
+            )
+    if page.assume_yes:
+        return extra
+
+    choice = page.prompt('确认开始运行？（回车/y 直接启动，c 手动修改资源，n 取消）', 'y').lower()
+    if choice == 'c':
+        extra, chosen = ask_resources(page, args, chosen, base_defaults=defaults)
+        page.say('已更新设置：' + '，'.join(f'{label} {chosen[name]}' for name, _, label, _ in RESOURCE_OPTIONS))
+        return extra if page.confirm('确认开始运行？', True) else None
+    return extra if choice in ('y', 'yes', '是') else None
 
 
 def _cost_snapshot(logs):
@@ -418,34 +447,11 @@ def main(argv=None, *, ask=input, say=print, launcher=launch_core):
         return 3
 
     page.step(5, '运行 AutoML（会调用模型并产生费用）')
-    defaults = core_defaults(args.core_config)
-    extra, chosen = resolve_resources(args, defaults)
-    cost_policy = core_cost_policy(args.core_config)
-    page.say('默认资源：' + '，'.join(f'{label} {chosen[name]}' for name, _, label, _ in RESOURCE_OPTIONS))
-    if cost_policy['mode'] == 'enforce' and cost_policy['limit'] > 0:
-        if cost_policy['stop_on_warning']:
-            page.say(
-                f'预算策略：达到 ¥{cost_policy["warn_limit"]:g} 预警时停止开启新分支并收尾'
-                f'（硬上限 ¥{cost_policy["limit"]:g} {cost_policy["currency"]}）。'
-            )
-        else:
-            page.say(
-                f'课程硬上限 ¥{cost_policy["limit"]:g} {cost_policy["currency"]}。'
-                f'¥{cost_policy["warn_limit"]:g} 记预警，每次请求和重试先预留额度。'
-            )
-    if not page.assume_yes:
-        choice = page.prompt('确认开始运行？（回车/y 直接启动，c 手动修改资源，n 取消）', 'y').lower()
-        if choice == 'c':
-            extra, chosen = ask_resources(page, args, chosen, base_defaults=defaults)
-            page.say('已更新设置：' + '，'.join(f'{label} {chosen[name]}' for name, _, label, _ in RESOURCE_OPTIONS))
-            if not page.confirm('确认开始运行？', True):
-                page.say(f'没有启动。之后可以运行：python -m superagent_adapter.cli course run '
-                         f'--task-dir {task} --private-dir {private} --run-dir {run}')
-                return 0
-        elif choice not in ('y', 'yes', '是'):
-            page.say(f'没有启动。之后可以运行：python -m superagent_adapter.cli course run '
-                     f'--task-dir {task} --private-dir {private} --run-dir {run}')
-            return 0
+    extra = select_run_resources(page, args)
+    if extra is None:
+        page.say(f'没有启动。之后可以运行：python -m superagent_adapter.cli course run '
+                 f'--task-dir {task} --private-dir {private} --run-dir {run}')
+        return 0
     try:
         receipt = run_core(page, task, private, run, args, extra, launcher)
     except PreflightError as exc:

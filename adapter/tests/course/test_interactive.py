@@ -382,6 +382,21 @@ def test_interactive_default_flow_skips_resource_prompts(tmp_path):
     assert '硬上限 ¥19 CNY' in text
 
 
+@pytest.mark.parametrize('choices', [('n',), ('c', '', '', '', '', '', 'n')])
+def test_cancel_before_launch(tmp_path, choices):
+    folder = csv_folder(tmp_path / 'raw')
+    answers = iter(('', *choices))  # Accept the spec, then cancel at either start prompt.
+    messages = []
+    with offline_environment():
+        code = interactive.main(
+            ['--folder', str(folder), '--workspace', str(tmp_path / 'ws'), '--no-llm'],
+            ask=lambda _: next(answers), say=messages.append,
+            launcher=lambda *a, **kw: pytest.fail('cancelled run reached the launcher'),
+        )
+    assert code == 0
+    assert any('没有启动' in message and '--run-dir' in message for message in messages)
+
+
 def test_interactive_customize_resources_on_c(tmp_path):
     folder = csv_folder(tmp_path / 'raw')
     answers = iter(['', 'c', '1000', '10', '2', '8', '2', '', ''])

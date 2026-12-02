@@ -74,32 +74,20 @@ For a frozen submission with sealed course labels, run the course evaluator once
   --task-dir "$JOB/task" --private-dir "$JOB/private" --run-dir "$JOB/run"
 ```
 
-## Data flow
+## Follow one course run
 
-```
-external task (e.g. an MLE-bench competition)
-   │  adapter: prepare            public files → task directory; isolation check against the answers
-   ▼
-task_dir/ ─ description.md, data/ (training data, unlabeled test data, sample_predictions.csv)
-   │  adapter: run  →  python -m superagent.run --task-dir ... --output-dir ...
-   ▼
-core
-   ├─ startup     prepare data, clean the description, metric direction, data preview, method catalog,
-   │              hardware detection, controller
-   ├─ search      worker threads share one search tree; each step:
-   │                select a node (tree_walk / elite_pick / synthesis trigger) → choose an operator
-   │                (draft, refine, repair, retrospect, borrow, synthesis) → step limits from the controller
-   │                → plan and code (LLM) → code review → smoke run → full run → assessment
-   │                (score marker, prediction format and content, validation files, leak check)
-   │                → per-step reward → bookkeeping
-   └─ finalize    ensembles of top predictions → metric identified from validation files →
-                  primary result chosen on validation data → report with diagnostics → status
-   ▼
-output_dir/ ─ final/ (primary result), best/, top/, ensemble/, logs/, report/, status.json, runs/
-   │  adapter: grade / analyze / cost
-   ▼
-scores against held-out answers, run analysis, recomputed cost
-```
+All output paths below are relative to the timestamped job directory. The CLI prints this
+directory after scanning the input. The search validation score and the sealed test score are
+written by different stages.
+
+| Question | Start reading here | Evidence from a completed job |
+|---|---|---|
+| Which options and resources reached Core? | [Course UI](adapter/superagent_adapter/course/interactive.py), [Core launcher](adapter/superagent_adapter/course/runner.py) | `run/core/logs/config_used.yaml` |
+| Which data and metric were declared? | [Spec writer](adapter/superagent_adapter/course/front/spec_writer.py), [task preparation](adapter/superagent_adapter/course/front/prepare.py) | `spec.json`, `task/task.yaml`, `private/manifest.json` |
+| Why was a candidate trained, continued or skipped? | [Search](core/superagent/search.py), [adaptive controller](core/superagent/control/adaptive.py), [training executor](core/superagent/executor.py) | `run/core/logs/control.jsonl`, `run/core/logs/search_tree.json`, `run/core/runs/` |
+| Who authorized a paid call or retry? | [Gateway](core/superagent/llm/gateway.py), [reservation and settlement](core/superagent/llm/ledger.py) | `run/core/logs/operations.sqlite` includes carried front-end usage |
+| Which weights and predictions were selected? | [Validation and final selection](core/superagent/final.py), [collection](adapter/superagent_adapter/course/back/collect.py) | `run/delivery/final/source.json`, `run/delivery/predictions.csv` |
+| Can the package reproduce the predictions? When are labels opened? | [Isolated replay](core/tests/acceptance/replay_course_package.py), then `evaluate_final` in the collection module | `verification.json` in the new replay workspace; `run/adapter/final-evaluation.json` after scoring |
 
 ## Modules
 
