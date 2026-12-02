@@ -88,7 +88,9 @@ class Ledger:
 
     @contextmanager
     def db(self):
-        db = sqlite3.connect(self.path, timeout=10)
+        # carry_spec_attempts attaches a read-only URI, including on builds
+        # where SQLite's URI parsing is disabled by default.
+        db = sqlite3.connect(self.path, timeout=10, uri=True)
         try:
             with db:
                 db.execute("BEGIN IMMEDIATE")

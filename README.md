@@ -25,6 +25,12 @@ bash adapter/scripts/course_ui.sh --folder "$DATASET" --workspace "$RUNS" \
   --core-config core/configs/course_final_19cny.yaml --yes --no-evaluate
 ```
 
+On the course server, `adapter/scripts/course_release.sh` binds the launch to a clean
+checkout under its full commit SHA and checks the deployment's input hashes.
+It records the launch in the task's run directory and uses a user systemd scope
+to bound the entry process and its children to 24 hours. Core gets 23.5 hours,
+including its own 15-minute publication reserve.
+
 The course profile charges RMB 1 per million input tokens and RMB 4 per million output tokens.
 RMB 18.05 triggers a warning. After sustained validation stagnation the next available search
 slot can test a different model family or source of signal. Near RMB 19, the scheduler tries

@@ -376,6 +376,34 @@ def test_legacy_checkpoint_without_progress_does_not_offer_promotion(tmp_path):
     assert choice is None or choice.action != "promote"
 
 
+def test_settled_course_cap_closes_paid_actions_only(tmp_path):
+    from types import SimpleNamespace
+    from superagent.llm.ledger import Ledger
+
+    ctx = make_ctx(tmp_path)
+    ctx.cfg["control"]["adaptive"]["search_until_budget"] = True
+    ctx.cfg["control"]["cost_cap"].update(mode="enforce", limit=19.0, stop_on_warning=False)
+    ledger = Ledger(tmp_path / "course.sqlite")
+    ledger.limit = 19.0
+    attempt = ledger.begin(None, "course_spec_writer", "opening", "synthetic", 19.0)
+    ledger.finish(attempt, 19.0, None, "received")
+    ctx.gateway = SimpleNamespace(ledger=ledger)
+    ctrl = AdaptiveController(ctx)
+    node = mk(ctx.tree, "draft", ctx.tree.root, score=0.5)
+    node.checkpoint = {
+        "next_seconds": 2, "delivery_seconds": 2, "can_continue": True,
+        "progress": {
+            "optimizer_steps": 1, "model_sha256": "a" * 64, "optimizer_sha256": "b" * 64,
+        },
+    }
+    state = build_state(ctx)
+    assert not ctrl.should_finish(state).allow
+    offer, evidence = ctrl.choose(state, reserve=False)
+    assert offer.action == "promote" and offer.fee == 0
+    assert evidence["budget_available"] == 0
+    assert evidence["alternatives"] == []
+
+
 @pytest.mark.parametrize("advance", [True, False])
 def test_actual_search_promotes_baseline_without_new_llm_generation(
     tmp_path, monkeypatch, advance

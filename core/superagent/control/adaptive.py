@@ -320,7 +320,12 @@ class AdaptiveController(Controller):
             return Decision(False)
         ledger = getattr(self.ctx.gateway, "ledger", None)
         wallet_controls_sends = self.policy["search_until_budget"] and getattr(ledger, "limit", None) is not None
-        d = rule.evaluate(state, extra_known_cost=self._effective_known_cost(state), stop_on_projection=not wallet_controls_sends)
+        d = rule.evaluate(
+            state,
+            extra_known_cost=self._effective_known_cost(state),
+            stop_on_projection=not wallet_controls_sends,
+            allow_at_limit=wallet_controls_sends and not rule.stop_on_warning,
+        )
         if d.reason in ("cost_warning", "cost_limit") and self._first(d.reason):
             outcome_key = "finished" if rule.enforced else "would_finish"
             event = {
