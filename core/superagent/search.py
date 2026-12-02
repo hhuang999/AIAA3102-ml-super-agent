@@ -22,7 +22,7 @@ from .context import MIN_SCRIPT_SECONDS, RunContext
 from .control.base import StepLimits
 from .control.state import StepTiming, build_state
 from .errors import LLMUnavailableError
-from .llm.ledger import PermanentCall
+from .llm.ledger import BudgetUnavailable, DeferredCall, PermanentCall
 from .executor import ExecResult
 from .operators import GenOutcome, Operators, course_draft_recipes
 from .review import apply_policy, review
@@ -156,7 +156,9 @@ class SearchController:
 
             # Leave an open-ended root when there is room for more than one paid draft.
             backbones = cached_model_hypotheses(ctx.catalog_entries, ctx.modalities,
-                                               gpu=ctx.cfg["resources"]["num_gpus"] > 0)[:max(1, paid_slots - 1)]
+                                               gpu=ctx.cfg["resources"]["num_gpus"] > 0)
+            if not ctx.cfg["control"]["adaptive"]["search_until_budget"]:
+                backbones = backbones[:max(1, paid_slots - 1)]
         initial_recipes = recipes[:n_drafts]
         if (backbones and len(initial_recipes) == n_drafts and n_drafts > 1
                 and not {"paired_text_embedding_blend", "paired_cross_encoder"}.intersection(initial_recipes)
@@ -277,7 +279,9 @@ class SearchController:
             self._stop_on_storage_error(exc)
             with ctx.tree.lock:
                 root.pending_children = max(0, root.pending_children - 1)
-            if isinstance(exc, LLMUnavailableError):
+            if self._record_budget_refusal(root, rec, exc):
+                self._write_decision(rec)
+            elif isinstance(exc, LLMUnavailableError):
                 if ctx.stop_event.is_set() or ("deadline" in str(exc) and ctx.generation_window_expired()):
                     rec.details["generation_cutoff"] = True
                     self._discard(root, None, False, None, rec)
@@ -447,7 +451,7 @@ class SearchController:
         if choice is None:
             rec.reason=why["reason"]
             self._write_decision(rec)
-            if rec.reason in ("no_deliverable_action", "cost_warning", "cost_limit"):
+            if rec.reason in ("no_deliverable_action", "cost_warning", "cost_limit", "insufficient_budget"):
                 ctx.stop_reason = ctx.stop_reason or rec.reason
                 ctx.stop_event.set()
             elif rec.reason != "validation_plateau":
@@ -478,6 +482,8 @@ class SearchController:
                 if choice.hypothesis and rec.new_node is not None and not rec.details.get("review_deferred"):
                     ctx.flags["tried_model_hypotheses"].add(choice.hypothesis)
                 ctrl.leases.discard((n.id,choice.action))
+                if ctrl.tail_lease == (n.id, choice.action):
+                    ctrl.tail_lease = None
 
     def _synthesis_time_ok(self, scfg: dict[str, Any]) -> bool:
         """Whether a synthesis step still fits in the usable time.
@@ -656,13 +662,15 @@ class SearchController:
                 else:
                     self._discard(parent, None, reserved, d, rec)
                 return None
+            if isinstance(exc, BudgetUnavailable) and node is None and self._record_budget_refusal(parent, rec, exc):
+                self._discard(parent, None, reserved, d, rec)
+                return None
             if ctx.control is not None and ctx.control.name=="adaptive" and node is None:
                 with ctx.tree.lock:
                     ctx.control.censored.append((rec.action,time.monotonic()-rec.started))
                 if isinstance(exc, PermanentCall) or not isinstance(exc, LLMUnavailableError) or any(tag in str(exc) for tag in ("budget exhausted", "cost limit")):
                     with ctx.tree.lock:
                         ctx.control.exhausted.add((parent.id,rec.action))
-            from .llm.ledger import DeferredCall
             if isinstance(exc, DeferredCall):
                 if exc.__cause__ is not None:
                     log.warning("LLM route deferred: %s", exc)
@@ -690,9 +698,21 @@ class SearchController:
                     ctx.control.scripts.discard(held_signature)
                     ctx.control.active_shapes.pop(held_signature,None)
 
+    def _record_budget_refusal(self, parent, rec, exc):
+        ctrl = self.ctx.control
+        if not (isinstance(exc, BudgetUnavailable) and getattr(ctrl, "name", None) == "adaptive"
+                and ctrl.policy["search_until_budget"]):
+            return False
+        with self.ctx.tree.lock:
+            ctrl.budget_requirements[parent.id, rec.action] = exc.required
+        rec.details["budget_refusal"] = {"required": exc.required, "available": exc.available,
+                                        "may_fit_after_settlement": exc.temporary}
+        return True
+
     def _suspend_review(self,parent,node,rec,exc):
         ledger=getattr(self.ctx.gateway,"ledger",None)
-        terminal = isinstance(exc,PermanentCall) or any(s in str(exc) for s in ("budget exhausted","cost limit"))
+        waiting_for_balance = self._record_budget_refusal(parent, rec, exc)
+        terminal = not waiting_for_balance and (isinstance(exc,PermanentCall) or any(s in str(exc) for s in ("budget exhausted","cost limit")))
         if terminal and getattr(self.ctx.control,"name",None)=="adaptive":
             with self.ctx.tree.lock:
                 self.ctx.control.exhausted.add((parent.id,rec.action))

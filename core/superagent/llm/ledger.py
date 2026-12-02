@@ -34,6 +34,17 @@ class PermanentCall(LLMUnavailableError):
     """The provider rejected this request; regenerating the same operation is futile."""
 
 
+class BudgetUnavailable(DeferredCall):
+    """No send was made. Live reservations may be released when those calls settle."""
+
+    def __init__(self, required, available, in_flight):
+        super().__init__(f"cost limit including in-flight and unknown usage: "
+                         f"required {required:.6f}, available {available:.6f}")
+        self.required = required
+        self.available = available
+        self.temporary = in_flight > 0 and required <= available + in_flight
+
+
 class CancelledCall(LLMUnavailableError):
     """The local caller cancelled this request."""
 
@@ -136,11 +147,19 @@ class Ledger:
             db.execute("ATTACH DATABASE ? AS front", (Path(source).resolve(strict=True).as_uri() + "?mode=ro",))
             db.execute("""INSERT INTO attempts SELECT * FROM front.attempts WHERE role='course_spec_writer'""")
 
-    def _check_room(self, db, reserve):
-        if self.limit is not None:
-            committed = db.execute("SELECT COALESCE(sum(COALESCE(cost,reserve)),0) FROM attempts").fetchone()[0]
-            if committed + reserve > self.limit:
-                raise DeferredCall("cost limit including in-flight and unknown usage")
+    def _check_room(self, db, reserve, minimum=None):
+        if self.limit is None:
+            return reserve
+        committed, live = db.execute(
+            """SELECT COALESCE(sum(COALESCE(cost,reserve)),0),
+                      COALESCE(sum(CASE WHEN cost IS NULL AND status='in_flight' THEN reserve ELSE 0 END),0)
+               FROM attempts"""
+        ).fetchone()
+        available = self.limit - committed
+        required = reserve if minimum is None else minimum
+        if required > available:
+            raise BudgetUnavailable(required, available, live)
+        return min(reserve, available)
 
     def begin_request(self, op, role, call_id, sig, options, reserve):
         attempt = new_id()
@@ -228,7 +247,7 @@ class Ledger:
                 (op, name, sig, json.dumps(value)),
             )
 
-    def begin(self, op, role, call_id, sig, reserve):
+    def begin(self, op, role, call_id, sig, reserve, *, minimum=None, resize=None):
         attempt = new_id()
         with self.db() as db:
             # Each first role invocation buys one send; all additional sends share one wallet.
@@ -245,7 +264,11 @@ class Ledger:
                 used = sum(1 for r in quota_roles if r == role)
                 if used and sends - roles >= self.extras:
                     raise DeferredCall("operation recovery budget exhausted")
-            self._check_room(db, reserve)
+            available = self._check_room(db, reserve, minimum)
+            if available < reserve:
+                sig, reserve = resize(available)
+                if not minimum <= reserve <= available:
+                    raise ValueError("resized request does not fit its reservation")
             db.execute(
                 "INSERT INTO attempts VALUES(?,?,?,?,?,'in_flight',?,NULL,NULL,?,NULL)",
                 (attempt, op, role, call_id, sig, reserve, time.time()),

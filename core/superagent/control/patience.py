@@ -44,11 +44,12 @@ class Patience:
     best_single: float | None = None
     best_vote: float | None = None
     last_progress: dict | None = None
+    window_start: dict | None = None
     latest_elapsed: float = -1.0
     latest_step: int = -1
     closed: dict | None = None
 
-    def observe(self, point, *, higher, min_gain, cost_limit, time_limit, parallel):
+    def observe(self, point, *, higher, min_gain, cost_limit, time_limit, parallel, redirect=False):
         single = point["best_score"]
         if (not self.fraction or self.closed or single is None or point["nodes"] < self.latest_step
                 or point["elapsed_secs"] < self.latest_elapsed):
@@ -66,14 +67,20 @@ class Patience:
             self.best_vote = vote
         if single_gain or vote_gain:
             self.last_progress = dict(point)
+            self.window_start = self.last_progress
             return
-        anchor = self.last_progress
+        anchor = self.window_start
         steps = point["nodes"] - anchor["nodes"]
         spent = point["cost"] - anchor["cost"]
         elapsed = point["elapsed_secs"] - anchor["elapsed_secs"]
         if (steps >= 2 * parallel and
                 (elapsed >= self.fraction * time_limit or
                  (cost_limit > 0 and spent >= self.fraction * cost_limit))):
-            self.closed = {"last_progress": anchor, "at_stop": dict(point),
-                           "completed_since_progress": steps, "cost_since_progress": spent,
-                           "seconds_since_progress": elapsed, "patience_fraction": self.fraction}
+            event = {"last_progress": self.last_progress, "window_start": anchor, "at_stop": dict(point),
+                     "completed_since_progress": steps, "cost_since_progress": spent,
+                     "seconds_since_progress": elapsed, "patience_fraction": self.fraction}
+            if redirect:
+                self.window_start = dict(point)
+            else:
+                self.closed = event
+            return event

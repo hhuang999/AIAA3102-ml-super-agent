@@ -115,7 +115,7 @@ class CostCapRule(Rule):
     def capped_cost(self, state: RunState) -> float:
         return state.cost * self.rate
 
-    def evaluate(self, state: RunState, *, extra_known_cost: float = 0.0) -> Decision:
+    def evaluate(self, state: RunState, *, extra_known_cost: float = 0.0, stop_on_projection: bool = True) -> Decision:
         cost = max(self.capped_cost(state), float(extra_known_cost) * self.rate)
         warn_limit = self.warn_limit
         per_step = cost / max(1, state.nodes_total)
@@ -132,7 +132,7 @@ class CostCapRule(Rule):
             return Decision(True, "cost_limit", details)
         if self.limit > 0 and cost >= warn_limit and self.stop_on_warning:
             return Decision(True, "cost_warning", details)
-        if self.limit > 0 and projected >= self.limit:
+        if self.limit > 0 and stop_on_projection and projected >= self.limit:
             return Decision(True, "cost_limit", details)
         if self.limit > 0 and cost >= warn_limit:
             return Decision(False, "cost_warning", details)

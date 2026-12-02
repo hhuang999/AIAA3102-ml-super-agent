@@ -255,6 +255,10 @@ class AdaptiveController(Controller):
         self._cost_events = {}
         self._cost_curve = []
         self.patience = Patience(self.policy["patience_fraction"])
+        self.redirect_due = False
+        self.last_extra_root = -1
+        self.budget_requirements = {}
+        self.tail_lease = None
         self.leases = set()
         self.scripts = set()
         self.active_shapes = {}
@@ -296,21 +300,27 @@ class AdaptiveController(Controller):
         # choose() owns tree.lock through its capacity reservation.
         with self.ctx.tree.lock, self._lock:
             self._cost_curve.append(point)
-            was_open = self.patience.closed is None
-            self.patience.observe(point, higher=state.higher_is_better, min_gain=self.ctx.cfg["search"]["min_gain"],
-                                  cost_limit=self.cost_rule.limit if self.cost_rule.enforced else 0,
-                                  time_limit=state.time_limit_secs, parallel=state.parallel)
-            just_closed = was_open and self.patience.closed is not None
-        if just_closed:
-            # Closing admission must not cancel generation, assessment or publication for existing workers.
-            self.ctx.stop_reason = self.ctx.stop_reason or "validation_plateau"
-            self.log.write("validation_plateau", self.patience.closed, state=state)
+            plateau = self.patience.observe(
+                point, higher=state.higher_is_better, min_gain=self.ctx.cfg["search"]["min_gain"],
+                cost_limit=self.cost_rule.limit if self.cost_rule.enforced else 0,
+                time_limit=state.time_limit_secs, parallel=state.parallel, redirect=self.policy["search_until_budget"],
+            )
+            if plateau and self.policy["search_until_budget"]:
+                self.redirect_due = True
+        if plateau:
+            if self.policy["search_until_budget"]:
+                self.log.write("validation_plateau_redirect", plateau, state=state)
+            else:
+                self.ctx.stop_reason = self.ctx.stop_reason or "validation_plateau"
+                self.log.write("validation_plateau", plateau, state=state)
 
     def should_finish(self, state) -> Decision:
         rule = self.cost_rule
         if not rule.active:
             return Decision(False)
-        d = rule.evaluate(state, extra_known_cost=self._effective_known_cost(state))
+        ledger = getattr(self.ctx.gateway, "ledger", None)
+        wallet_controls_sends = self.policy["search_until_budget"] and getattr(ledger, "limit", None) is not None
+        d = rule.evaluate(state, extra_known_cost=self._effective_known_cost(state), stop_on_projection=not wallet_controls_sends)
         if d.reason in ("cost_warning", "cost_limit") and self._first(d.reason):
             outcome_key = "finished" if rule.enforced else "would_finish"
             event = {
@@ -453,7 +463,8 @@ class AdaptiveController(Controller):
         cfg = ctx.cfg
         offers = []
         infeasible = []
-        has_pending = bool(self.leases) or any(
+        marginal = []
+        has_pending = bool(self.leases or tree.root.pending_children) or any(
             not n.in_tree for n in tree.by_id.values() if not n.is_root
         )
         remaining = state.usable_secs
@@ -479,11 +490,20 @@ class AdaptiveController(Controller):
         money_blocked = bool(
             account and account["known_cost"] + account["risk_reserve"] >= ledger.limit
         )
+        full_budget = self.policy["search_until_budget"] and account is not None
+        denied_for_budget = False
 
-        def add(n, kind, reason, score, recipe=None, hypothesis=None):
-            if (n.id, kind) in self.leases or (n.id, kind) in self.exhausted:
+        def add(n, kind, reason, score, recipe=None, hypothesis=None, *, new_root=False):
+            nonlocal denied_for_budget
+            if (n.id, kind) in self.leases or ((n.id, kind) in self.exhausted and not new_root):
                 return
             free = kind == "promote" or recipe is not None
+            if not free and self.tail_lease is not None:
+                return
+            required = self.budget_requirements.get((n.id, kind))
+            if not free and full_budget and required is not None and balance < required:
+                denied_for_budget = True
+                return
             if not free and (
                 cooling or money_blocked or getattr(g, "endpoint_failure", None)
             ):
@@ -519,12 +539,15 @@ class AdaptiveController(Controller):
                 recipe,
                 hypothesis,
             )
-            (
-                offers
-                if need <= remaining
-                and (balance is None or fee <= balance or kind == "promote")
-                else infeasible
-            ).append(item)
+            if need > remaining:
+                infeasible.append(item)
+            elif balance is None or fee <= balance or free:
+                offers.append(item)
+            elif full_budget:
+                # A whole-operation estimate ranks actions. Only the wallet can refuse a send.
+                marginal.append(item)
+            else:
+                infeasible.append(item)
 
         root = tree.root
         drafts = sum(n.kind == "draft" for n in root.children) + root.pending_children
@@ -611,17 +634,38 @@ class AdaptiveController(Controller):
                     "change the parent's method; compare with unchanged-code continuation",
                     merit * novelty,
                 )
+        extra_reason = "test a distinct root against completed validation evidence"
+        root_budget_refusal = (root.id, "draft") in self.budget_requirements
+        if (full_budget and (self.redirect_due or not (offers or marginal or has_pending))
+                and (self.last_extra_root != state.nodes_total or root_budget_refusal)):
+            hypothesis = next((h for h in ctx.flags.get("course_model_hypotheses", ())
+                               if h not in ctx.flags.get("tried_model_hypotheses", ())), None)
+            if not hypothesis:
+                # Only completed candidates can inform this new experiment.
+                evidence = list(dict.fromkeys((n.plan or n.kind).strip()[:180]
+                    for n in [tree.best, *reversed(root.children)] if n and n.in_tree and n.ok))[:5]
+                hypothesis = ("Test a different source of predictive signal or inductive bias. "
+                              "Use training-only folds to justify it, then evaluate on the declared metric. "
+                              "Compare with the previously measured methods: " + " | ".join(evidence))
+            add(root, "draft", extra_reason, 1.0, hypothesis=hypothesis, new_root=True)
         self.denials += len(infeasible)
+        serial_tail = not offers and bool(marginal) and not has_pending
+        if serial_tail:
+            # Serialize the last paid experiments so finished receipts release unused reservations.
+            offers = marginal
         if not offers:
             pending = has_pending or any(
                 not n.in_tree for n in tree.by_id.values() if not n.is_root
             )
-            reason = (
-                "wait_for_pending" if pending or cooling else "no_deliverable_action"
-            )
+            reason = "no_deliverable_action"
+            if pending or cooling:
+                reason = "wait_for_pending"
+            elif full_budget and (money_blocked or denied_for_budget):
+                reason = "insufficient_budget"
             return None, dict(
                 reason=reason,
                 available=remaining,
+                budget_available=balance,
                 rejected=[i.record() for i in infeasible],
             )
         self.turn += 1
@@ -635,6 +679,9 @@ class AdaptiveController(Controller):
         backbone = next((o for o in offers if o.hypothesis), None)
         if backbone and state.nodes_ok and (explore_now or not ctx.flags.get("tried_model_hypotheses")):
             pool = [backbone]
+        redirect = next((o for o in offers if o.reason == extra_reason), None)
+        if redirect and self.redirect_due:
+            pool = [redirect]
         choice = max(pool, key=lambda o: o.value)
         reach = None
         if choice.action == "refine" and tree.best is not None and not explore_now:
@@ -650,6 +697,13 @@ class AdaptiveController(Controller):
                     if competitive:
                         choice = max(competitive, key=lambda o: o.value)
         if reserve:
+            if choice.reason == extra_reason:
+                self.redirect_due = False
+                self.last_extra_root = state.nodes_total
+            if serial_tail:
+                self.tail_lease = (choice.parent.id, choice.action)
+            if choice.action != "promote" and choice.course_recipe is None:
+                self.budget_requirements.pop((choice.parent.id, choice.action), None)
             self.leases.add((choice.parent.id, choice.action))
             if choice.action == "synthesis":
                 tree.synthesis_count += 1
@@ -657,6 +711,8 @@ class AdaptiveController(Controller):
                 choice.parent.pending_children += 1
         log = dict(
             available_seconds=remaining,
+            budget_available=balance,
+            serialized_budget_tail=serial_tail,
             largest_observed_edit_gain=reach,
             selected=choice.record(),
             alternatives=[

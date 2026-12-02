@@ -69,7 +69,8 @@ class CoreModelWriter:
                 return self.cfg['judgement']
 
         transport = OpenAITransport(llm['base_url'], key, float(llm.get('request_timeout_seconds', 1200)))
-        self.gateway = _JudgementGateway(llm, calls_log_path, transport)
+        self.gateway = _JudgementGateway(llm, calls_log_path, transport,
+                                         fit_output_to_budget=config['control']['adaptive']['search_until_budget'])
         self.gateway.ledger.limit = config['control']['cost_cap']['limit']
         self.model = llm['judgement']['model']
         self.base_url = llm['base_url']

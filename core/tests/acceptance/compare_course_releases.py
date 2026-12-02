@@ -16,7 +16,7 @@ from sklearn.metrics import f1_score
 from sklearn.model_selection import StratifiedGroupKFold
 
 
-def replay_isolated(package, inputs, replay, log, *, hidden):
+def replay_isolated(package, inputs, replay, log, *, hidden, gpu=None):
     """Run the packaged predictor without mounting the host root or archived predictions."""
     if replay.exists():
         raise FileExistsError(replay)
@@ -27,7 +27,7 @@ def replay_isolated(package, inputs, replay, log, *, hidden):
         if not any(prefix.is_relative_to(root) for root in runtime):
             runtime.append(prefix)
     cmd = ["bwrap", "--unshare-all", "--die-with-parent", "--cap-drop", "ALL",
-           "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--chdir", "/tmp"]
+           "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/dev/shm", "--chdir", "/tmp"]
     for root in runtime:
         if root.is_symlink():
             cmd.extend(["--symlink", os.readlink(root), str(root)])
@@ -36,6 +36,14 @@ def replay_isolated(package, inputs, replay, log, *, hidden):
     for name in ("/etc/ld.so.cache", "/etc/localtime"):
         if Path(name).is_file():
             cmd.extend(["--ro-bind", name, name])
+    if gpu:
+        from superagent.isolation import _nvidia_devices, _NVIDIA_CTRL_DEVICES
+        devices = _nvidia_devices([gpu], "PCI_BUS_ID")
+        if not devices and not Path("/dev/dxg").exists():
+            raise ValueError(f"GPU device unavailable for replay: {gpu}")
+        for path in [*map(Path, _NVIDIA_CTRL_DEVICES), *devices]:
+            if path.exists():
+                cmd.extend(["--dev-bind", str(path), str(path)])
 
     files = ["predict.py", "runtime"]
     if (package / "final").is_dir():
@@ -50,7 +58,10 @@ def replay_isolated(package, inputs, replay, log, *, hidden):
     for member in members:
         files.extend([f"{member}/solution.py", f"{member}/artifacts"])
     for name in files:
-        cmd.extend(["--ro-bind", str(package / name), f"/package/{name}"])
+        source = (package / name).resolve(strict=True)
+        if not source.is_relative_to(package.resolve()):
+            raise ValueError(f"Frozen member outside package: {name}")
+        cmd.extend(["--ro-bind", str(source), f"/package/{name}"])
     for name in ("test.csv", "val_features.csv", "sample_predictions.csv"):
         cmd.extend(["--ro-bind", str(inputs / name), f"/inputs/{name}"])
 
@@ -61,12 +72,15 @@ def replay_isolated(package, inputs, replay, log, *, hidden):
              "os.execv(sys.executable, [sys.executable, '/package/predict.py', "
              "'--data-dir', '/inputs', '--output-dir', '/output/reloaded'])")
     hidden = [str(Path(path).resolve()) for path in hidden] + ["/package/predictions.csv", "/inputs/train.csv"]
-    env = {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "TMPDIR": "/tmp", "HOME": "/tmp",
-           "HF_HUB_OFFLINE": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+    env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TMPDIR": "/tmp", "HOME": "/tmp", "USER": "agent",
+           "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "PYTHONDONTWRITEBYTECODE": "1",
+           "CUDA_DEVICE_ORDER": "PCI_BUS_ID", "CUDA_VISIBLE_DEVICES": gpu or "",
+           "OMP_NUM_THREADS": "8", "MKL_NUM_THREADS": "8", "OPENBLAS_NUM_THREADS": "8"}
     with tempfile.TemporaryDirectory(dir=replay.parent) as temp:
         with log.open("w") as stream:
-            subprocess.run([*cmd, "--bind", temp, "/output", "--", sys.executable, "-I", "-c", probe, *hidden],
-                           env=env, stdout=stream, stderr=subprocess.STDOUT, check=True)
+            argv = [*cmd, "--bind", temp, "/output", "--", sys.executable, "-I", "-c", probe, *hidden]
+            log.with_suffix(".command.json").write_text(json.dumps({"argv": argv, "env": env}, indent=2))
+            subprocess.run(argv, env=env, stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=1800)
         (Path(temp) / "reloaded").rename(replay)
 
 

@@ -6,8 +6,8 @@ from acceptance.course_budget_probe import exercise
 from superagent.config import apply_course_budget, build_config
 from superagent.errors import ConfigError
 from superagent.experience import make_embedder
-from superagent.llm.gateway import LLMGateway, TransportResponse
-from superagent.llm.ledger import DeferredCall
+from superagent.llm.gateway import LLMGateway, TransportResponse, request_reserve
+from superagent.llm.ledger import BudgetUnavailable, DeferredCall, fingerprint
 
 
 @pytest.mark.parametrize("configured, expected", [(None, 19.0), (1.0, 1.0), (20.0, 19.0)])
@@ -66,3 +66,29 @@ def test_isolated_gateway_uses_same_gate_and_settles_final_receipt(tmp_path):
     g.ledger.limit = 19
     assert g.text("direction_judge", "s", "u", "op").content == "OK"
     assert g.ledger.summary()["known_cost"] == pytest.approx(0.000014)
+
+
+def test_tail_reservation_fits_the_sent_request_and_reopens_after_settlement(tmp_path):
+    cfg = build_config()
+    group = cfg["llm"]["generation"]
+    messages = [{"role": "system", "content": "分类"}, {"role": "user", "content": "fit"}]
+    request = {"role": "patch_coder", "messages": messages, "max_tokens": 32768}
+    gate = LLMGateway(cfg["llm"], tmp_path / "calls.jsonl", None, fit_output_to_budget=True)
+    gate.ledger.limit = request_reserve(group, messages, 3000) + 1e-8
+    first, signature = gate._reserve_attempt(request, group, "a", "first", 32768)
+    assert request["max_tokens"] == 3000 and signature == fingerprint(request)
+    with pytest.raises(BudgetUnavailable) as denied:
+        gate._reserve_attempt(dict(request), group, "b", "peer", 32768)
+    assert denied.value.temporary
+    with gate.ledger.db() as db:
+        assert db.execute("select fingerprint,reserve from attempts").fetchone() == (
+            signature, request_reserve(group, messages, 3000))
+    gate.ledger.finish(first, .001, {"prompt_tokens": 200, "completion_tokens": 200}, "received")
+    second, _ = gate._reserve_attempt(request, group, "b", "peer", 32768)
+    assert 1024 <= request["max_tokens"] < 3000
+    gate.ledger.finish(second, None, None, "transport_error")
+    with pytest.raises(BudgetUnavailable) as denied:
+        gate._reserve_attempt(dict(request), group, "b", "retry", 32768)
+    assert not denied.value.temporary
+    account = gate.ledger.summary()
+    assert account["known_cost"] + account["risk_reserve"] <= gate.ledger.limit

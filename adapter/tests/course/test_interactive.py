@@ -355,6 +355,9 @@ def test_resolve_resources_defaults_and_clamping():
 
 
 def test_interactive_default_flow_skips_resource_prompts(tmp_path):
+    course = interactive.course_config(interactive.build_parser().parse_args([]).core_config)
+    assert course['control']['adaptive']['search_until_budget']
+    assert not course['control']['cost_cap']['stop_on_warning']
     folder = csv_folder(tmp_path / 'raw')
     prompts, said = [], []
 

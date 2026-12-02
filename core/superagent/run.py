@@ -234,7 +234,8 @@ def run_task(
             tr = async_transport
         else:
             tr = OpenAITransport(cfg["llm"]["base_url"], api_key, float(cfg["llm"]["request_timeout_seconds"]))
-        gateway = LLMGateway(cfg["llm"], paths.llm_calls, tr, should_abort=should_abort, prompt_log_dir=prompt_dir, run_id=run_id)
+        gateway = LLMGateway(cfg["llm"], paths.llm_calls, tr, should_abort=should_abort, prompt_log_dir=prompt_dir,
+                             run_id=run_id, fit_output_to_budget=cfg["control"]["adaptive"]["search_until_budget"])
 
         cap = cfg["control"]["cost_cap"]
         if (cfg["llm"]["course_tariff"] or not formal) and cap["mode"] == "enforce" and cap["limit"] > 0:

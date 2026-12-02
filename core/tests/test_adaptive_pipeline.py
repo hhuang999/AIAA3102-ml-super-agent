@@ -127,6 +127,73 @@ def test_vote_resets_patience_and_delayed_snapshot_cannot_rewind_it():
     assert patience.closed["at_stop"]["nodes"] == 10  # Wall time can bind before cost.
 
 
+def test_course_plateau_leases_a_new_root_and_warning_only_records(tmp_path):
+    from pathlib import Path
+    from superagent.config import build_config
+    from superagent.llm.gateway import LLMGateway
+    cfg = build_config(Path(__file__).resolve().parents[1] / "configs/course_final_19cny.yaml")
+    ctx = make_ctx(tmp_path)
+    ctx.cfg = cfg
+    ctx.cfg["search"]["max_drafts"] = 1
+    ctx.gateway = LLMGateway(cfg["llm"], tmp_path / "calls.jsonl", None)
+    ctx.gateway.ledger.limit = 19
+    ctrl = AdaptiveController(ctx)
+    parent = mk(ctx.tree, "draft", ctx.tree.root, score=.8, plan="regularized classifier")
+    ctx.tree.best = parent
+    st = replace(build_state(ctx), time_limit_secs=4000, elapsed_secs=10, nodes_total=1,
+                 best_score=.8, nodes_ok=1, cost=12, parallel=2)
+    timing = StepTiming(1, parent.id, "draft", True, 10, 8)
+    ctrl.on_step_finished(st, timing)
+    after = replace(st, elapsed_secs=400, nodes_total=9, cost=18.2, active_tasks=4)
+    ctrl.on_step_finished(after, timing)
+    d = ctrl.should_finish(after)
+    assert d.reason == "cost_warning" and not d.allow and d.details["projected"] > 19
+    assert ctrl.may_start_step(after).allow and ctx.stop_reason is None
+    action, _ = ctrl.choose(after)
+    assert action.action == "draft" and "regularized classifier" in action.hypothesis
+    assert not ctrl.redirect_due and not ctx.stop_event.is_set()
+    next_action, _ = ctrl.choose(after, reserve=False)
+    assert next_action is None or next_action.action != "draft"
+    assert ctrl.patience.last_progress["nodes"] == 1 and ctrl.patience.window_start["nodes"] == 9
+    assert ctrl.should_finish(replace(after, cost=19)).allow
+
+
+def test_course_tail_refuses_only_unaffordable_actions_and_reuses_released_room(tmp_path):
+    from superagent.search import SearchController, StepRecord
+    from superagent.llm.gateway import LLMGateway
+    from superagent.llm.ledger import BudgetUnavailable
+    ctx = make_ctx(tmp_path, cfg_over={"control__adaptive__search_until_budget": True,
+                                       "control__cost_cap__stop_on_warning": False,
+                                       "search__max_drafts": 1, "resources__parallel": 2})
+    ctx.gateway = LLMGateway(ctx.cfg["llm"], tmp_path / "calls.jsonl", None)
+    ctx.gateway.ledger.limit = .08
+    ctx.control = ctrl = AdaptiveController(ctx)
+    search = SearchController(ctx)
+    parent = mk(ctx.tree, "draft", ctx.tree.root, score=.8)
+    ctx.tree.best = parent
+    state = build_state(ctx)
+    # The whole operation is estimated at .10. Its next request can fit.
+    offer, _ = ctrl.choose(state, reserve=False)
+    assert offer.parent is parent and offer.fee > ctx.gateway.ledger.limit
+    offer, details = ctrl.choose(state)
+    assert details["serialized_budget_tail"] and ctrl.tail_lease in ctrl.leases
+    assert ctrl.choose(state, reserve=False)[1]["reason"] == "wait_for_pending"
+    ctrl.leases.remove(ctrl.tail_lease)
+    ctrl.tail_lease = None
+    parent.pending_children -= 1
+    live = ctx.gateway.ledger.begin("peer", "reviewer", "call", "sig", .07)
+    ctrl.leases.add(("peer", "refine"))
+    rec = StepRecord(action="refine")
+    assert search._record_budget_refusal(parent, rec, BudgetUnavailable(.04, .01, .07))
+    assert ctrl.choose(state, reserve=False)[1]["reason"] == "wait_for_pending"
+    ctx.gateway.ledger.finish(live, .01, {}, "received")
+    ctrl.leases.clear()
+    assert ctrl.choose(state, reserve=False)[0].parent is parent
+    for node, kind in ((parent,"refine"), (ctx.tree.root,"draft")):
+        search._record_budget_refusal(node, StepRecord(action=kind), BudgetUnavailable(.09, .07, 0))
+    assert ctrl.choose(state, reserve=False)[1]["reason"] == "insufficient_budget"
+
+
 def test_out_of_order_concurrent_completions_keep_the_later_snapshot(tmp_path, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event

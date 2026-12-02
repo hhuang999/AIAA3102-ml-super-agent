@@ -24,7 +24,7 @@ from .back.collect import collect_result, evaluate_final
 from .back.outcome import write_outcome
 from .back.results import headline, result_files
 from .common import read_json, write_json
-from .front.llm import ADAPTER_DIR, CoreModelWriter, course_config, ensure_core_importable, load_env
+from .front.llm import ADAPTER_DIR, CORE_DIR, CoreModelWriter, course_config, ensure_core_importable, load_env
 from .front.prepare import prepare_task
 from .front.scan import data_files, scan_folder
 from .front.spec_writer import build_spec, heuristic_draft, llm_draft, spec_to_draft
@@ -348,7 +348,8 @@ def build_parser():
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--folder', help='数据文件夹；不提供时在页面里拖入或输入')
     p.add_argument('--workspace', default=str(DEFAULT_WORKSPACE), help='保存规格、任务目录和运行结果的位置')
-    p.add_argument('--core-config', help='Core 配置文件；前端模型与 Core 运行共用')
+    p.add_argument('--core-config', default=str(CORE_DIR / 'configs/course_final_19cny.yaml'),
+                   help='前端与 Core 共用的配置，默认使用课程 ¥19 正式配置')
     p.add_argument('--no-llm', action='store_true', help='只用规则生成规格')
     p.add_argument('--yes', action='store_true', help='全部采用默认值，不再询问')
     p.add_argument('--no-evaluate', action='store_true', help='跑完后保持测试标签封存')
@@ -429,7 +430,8 @@ def main(argv=None, *, ask=input, say=print, launcher=launch_core):
             )
         else:
             page.say(
-                f'预算策略：预警线 ¥{cost_policy["warn_limit"]:g}，达到上限 ¥{cost_policy["limit"]:g} {cost_policy["currency"]} 停止。'
+                f'课程硬上限 ¥{cost_policy["limit"]:g} {cost_policy["currency"]}。'
+                f'¥{cost_policy["warn_limit"]:g} 记预警，每次请求和重试先预留额度。'
             )
     if not page.assume_yes:
         choice = page.prompt('确认开始运行？（回车/y 直接启动，c 手动修改资源，n 取消）', 'y').lower()

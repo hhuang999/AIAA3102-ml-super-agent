@@ -16,14 +16,25 @@ The adapter uses the agent only through its command line.
 
 ## Course run
 
-From the repository root, use the existing server Python, API environment and pretrained cache.
+From the repository root, use the existing Linux server Python, API environment and pretrained cache.
+For a fresh environment use Python 3.12 or later, install the root `requirements.txt`, and install
+the host's bubblewrap executable. Set `SUPERAGENT_PYTHON` to the environment's interpreter.
 
 ```bash
 bash adapter/scripts/course_ui.sh --folder "$DATASET" --workspace "$RUNS" \
-  --core-config core/configs/course_final_19cny.yaml --yes
+  --core-config core/configs/course_final_19cny.yaml --yes --no-evaluate
 ```
 
-The course profile enforces a task-wide RMB 19 ceiling. For structured data it can try
+The course profile charges RMB 1 per million input tokens and RMB 4 per million output tokens.
+RMB 18.05 triggers a warning. After sustained validation stagnation the next available search
+slot can test a different model family or source of signal. Near RMB 19, the scheduler tries
+affordable work serially. Each send and retry must reserve its prompt and a useful output
+allowance in the same task ledger. Unsettled sends retain their reservations. Training and
+publication have a wall-clock guard, with 15 minutes reserved for finalization on a full run.
+Audit the whole task with `python -m superagent_adapter.cli cost --course --core-output "$JOB/run/core"`
+using `PYTHONPATH=core:adapter`. The Core ledger already includes the spec writer.
+
+For structured data the agent can try
 histogram boosting and, when categorical features and CatBoost are available, an
 equal average of CatBoost and ExtraTrees probabilities. For binary comparisons of two
 text fields it can learn signed lexical features and training-only adjustments for
@@ -41,6 +52,27 @@ rule by more than a paired standard error plus the configured margin on the oppo
 and clear the margin on full validation with retained weights. Each run collects its frozen model under
 `run/delivery/`. See the [course adapter instructions](adapter/README.md#interactive-page)
 for package inference and the paid smoke check.
+
+To verify a completed course run on Linux, set `JOB` to its timestamped directory.
+The isolated replay takes only the package code, weights and declared inference inputs.
+It checks the schema, labels, ID order, every prediction and the original CSV bytes.
+Pass `--gpu "$GPU_UUID"` when the frozen predictor needs CUDA.
+
+```bash
+export PYTHONPATH="$PWD/core:$PWD/adapter${PYTHONPATH:+:$PYTHONPATH}"
+"$SUPERAGENT_PYTHON" core/tests/acceptance/replay_course_package.py "$JOB" --workspace "$NEW_REPLAY"
+"$SUPERAGENT_PYTHON" core/tests/acceptance/replay_course_budget.py "$JOB"
+"$SUPERAGENT_PYTHON" core/tests/acceptance/course_budget_probe.py --workspace "$NEW_BUDGET_PROBE"
+```
+
+The last command makes one small paid Flash call. It seeds a separate ledger with a
+synthetic opening balance, then checks four concurrent workers and a retry after a lost response.
+For a frozen submission with sealed course labels, run the course evaluator once after replay:
+
+```bash
+"$SUPERAGENT_PYTHON" -m superagent_adapter.cli course evaluate-final \
+  --task-dir "$JOB/task" --private-dir "$JOB/private" --run-dir "$JOB/run"
+```
 
 ## Data flow
 

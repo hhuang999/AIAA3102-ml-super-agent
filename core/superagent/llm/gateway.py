@@ -328,6 +328,7 @@ class LLMGateway:
         sleep: Callable[[float], None] = time.sleep,
         *,
         run_id: str | None = None,
+        fit_output_to_budget: bool = False,
     ) -> None:
         self.cfg = llm_cfg
         self.calls_log_path = Path(calls_log_path) if calls_log_path else None
@@ -346,6 +347,7 @@ class LLMGateway:
             else None
         )
         self.formal = run_id is not None
+        self.fit_output_to_budget = fit_output_to_budget
         self.cooldown_until = 0.0
         self.endpoint_failure = None
         self._cooldown_streak = 0
@@ -489,6 +491,39 @@ class LLMGateway:
             raise result["error"]
         return result["value"]
 
+    def _reserve_attempt(self, request, group, operation, call_id, requested_tokens):
+        """Fit a useful response and authorize this exact request in one wallet transaction."""
+        role = request["role"]
+        request["max_tokens"] = requested_tokens
+        messages = request["messages"]
+        reserve = request_reserve(group, messages, requested_tokens)
+        signature = fingerprint(request)
+        if not self.ledger:
+            return new_id(), signature
+        rate = float(group.get("output_price_per_million", 0))
+        if not self.fit_output_to_budget or self.ledger.limit is None or rate <= 0:
+            return self.ledger.begin(operation, role, call_id, signature, reserve), signature
+
+        # A short review or patch can fit after a full-script response ceases to fit.
+        # Preserve the explicit ceiling of requests that are already smaller.
+        floor = {"script_coder": 8192, "draft_integrator": 8192, "planner.structured": 2048}
+        family = ROLES.get(role, ("generation", "text"))[0]
+        minimum_tokens = min(requested_tokens, floor.get(role, 1024 if family == "generation" else 512))
+        minimum = request_reserve(group, messages, minimum_tokens)
+        input_cost = request_reserve(group, messages, 0)
+
+        def resize(available):
+            nonlocal signature
+            tokens = max(minimum_tokens, int((available - input_cost) * 1e6 / rate))
+            if request_reserve(group, messages, tokens) > available:
+                tokens -= 1
+            request["max_tokens"] = tokens
+            signature = fingerprint(request)
+            return signature, request_reserve(group, messages, tokens)
+
+        attempt = self.ledger.begin(operation, role, call_id, signature, reserve, minimum=minimum, resize=resize)
+        return attempt, signature
+
     def _request_once(
         self,
         role: str,
@@ -517,6 +552,7 @@ class LLMGateway:
         request["stream"] = bool(self.cfg.get("stream", False))
         if self.formal:
             return self._formal_request_once(request, node_id, call_id, attempt_counter)
+        requested_tokens = request["max_tokens"]
         max_retries = max(0, int(self.cfg.get("api_max_retries", 1)))
         api_failures = 0
         while True:
@@ -527,9 +563,7 @@ class LLMGateway:
                 raise LLMUnavailableError(ep_fail)
             if time.monotonic() < cool_until:
                 raise DeferredCall("endpoint cooling down", cool_until)
-            sig = fingerprint(request)
-            reserve = request_reserve(group, request["messages"], request["max_tokens"])
-            attempt_id = self.ledger.begin(node_id, role, call_id, sig, reserve) if self.ledger else new_id()
+            attempt_id, sig = self._reserve_attempt(request, group, node_id, call_id, requested_tokens)
             attempt_counter[0] += 1
             attempt = attempt_counter[0]
             self._log_prompt(node_id, role, attempt, request["messages"])
@@ -856,7 +890,7 @@ class LLMGateway:
                 })
         if attempts > 1 and ledger:
             ledger.put(node_id, stage, state_key, None)
-        raise StructuredOutputError(f"structured output failed for role {role}: {"; ".join(last_errors)}")
+        raise StructuredOutputError(f"structured output failed for role {role}: {'; '.join(last_errors)}")
 
 
 def make_gateway(

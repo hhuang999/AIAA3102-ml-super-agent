@@ -55,7 +55,8 @@ def exercise(workspace, cfg, transport):
         # The provider did run; simulate losing the reply on the client side.
         raise TransientAPIError("injected loss after provider response")
 
-    gate = LLMGateway(llm, workspace / "core" / "logs" / "llm_calls.jsonl", lose_receipt)
+    gate = LLMGateway(llm, workspace / "core" / "logs" / "llm_calls.jsonl", lose_receipt,
+                      fit_output_to_budget=cfg["control"]["adaptive"]["search_until_budget"])
     gate.ledger.limit = limit
     gate.ledger.carry_spec_attempts(prior.path)
 

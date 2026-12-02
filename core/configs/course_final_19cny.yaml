@@ -3,6 +3,7 @@
 run:
   time_limit_seconds: 86400
   max_steps: 500
+  finalize_reserve_seconds: 900
 
 resources:
   num_gpus: 4
@@ -10,7 +11,7 @@ resources:
   parallel: 4
 
 execution:
-  script_timeout_seconds: 1800
+  script_timeout_seconds: 3600
 
 llm:
   course_tariff: true
@@ -33,10 +34,11 @@ pretrained:
 control:
   adaptive:
     patience_fraction: 0.25
+    search_until_budget: true
   cost_cap:
     mode: "enforce"
     limit: 19.0
     currency: "CNY"
     rate_to_cap_currency: 1.0
     warn_fraction: 0.95
-    stop_on_warning: true
+    stop_on_warning: false
