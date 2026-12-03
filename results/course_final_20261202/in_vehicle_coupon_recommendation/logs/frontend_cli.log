@@ -1,0 +1,188 @@
+
+[1/6] 选择数据文件夹
+------------------------------------------------
+
+[2/6] 扫描文件
+------------------------------------------------
+文件夹：/home/zhangyuming/course_project/final_project_tasks/in_vehicle_coupon_recommendation
+  C_test.npy                   npy   test  形状 [2537, 21]，object
+  C_train.npy                  npy   train 形状 [8117, 21]，object
+  C_val.npy                    npy   val   形状 [2030, 21]，object
+  Readme.md                    doc   -     
+  info.json                    json  -     
+  y_test.npy                   npy   test  形状 [2537]，int64
+  y_train.npy                  npy   train 形状 [8117]，int64
+  y_val.npy                    npy   val   形状 [2030]，int64
+本次工作目录：/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404
+
+[3/6] 生成任务规格 JSON
+------------------------------------------------
+调用 deepseek-v4.1-flash（https://amr-link.open-design.ai/v1）生成规格……
+模型调用 1 次，费用约 0.0032 元。
+{
+  "interface_version": "1.1",
+  "metric": "accuracy",
+  "validation_policy": "core_default",
+  "final_choice": "final",
+  "task_id": "in_vehicle_coupon_recommendation",
+  "modality": "tabular",
+  "input_format": "npy",
+  "feature_columns": [
+    "temperature",
+    "time",
+    "coupon",
+    "expiration",
+    "gender",
+    "age",
+    "maritalStatus",
+    "has_children",
+    "education",
+    "occupation",
+    "income",
+    "Bar",
+    "CoffeeHouse",
+    "CarryAway",
+    "RestaurantLessThan20",
+    "Restaurant20To50",
+    "toCoupon_GEQ5min",
+    "toCoupon_GEQ15min",
+    "toCoupon_GEQ25min",
+    "direction_same",
+    "direction_opp"
+  ],
+  "target": "label",
+  "objective": "Predict whether a driver would accept an offered coupon, where 1 = accept and 0 = decline. Load feature arrays with np.load(path, allow_pickle=True) and use the test set only for final evaluation, reporting test accuracy.",
+  "splits": {
+    "train": {
+      "features": "C_train.npy",
+      "labels": "y_train.npy"
+    },
+    "val": {
+      "features": "C_val.npy",
+      "labels": "y_val.npy"
+    },
+    "test": {
+      "features": "C_test.npy",
+      "labels": "y_test.npy"
+    }
+  },
+  "trusted_pickle": true,
+  "classes": [
+    0,
+    1
+  ]
+}
+规格已写入：/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/spec.json
+
+[4/6] 准备任务目录并预检
+------------------------------------------------
+任务目录：/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/task（{'train': 8117, 'val': 2030, 'test': 2537}）
+测试标签已封存：/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/private/test_labels.csv
+  通过  inputs: Input manifests and hashes verified.
+  通过  run_path: Run path must be new and disjoint from task and private directories.
+  通过  run_ancestor: An existing writable directory ancestor is required; no directory was created.
+  通过  config: Configuration is readable and hashed; its contents and schema were not checked.
+  通过  python: Current Python must be version 3.11 or newer with an executable interpreter.
+  通过  core: Static source entry found; imports and dependencies are not validated.
+
+[5/6] 运行 AutoML（会调用模型并产生费用）
+------------------------------------------------
+默认资源：总时间（秒） 604800，最多方案节点 500，GPU 数 4，CPU 核数 32，并行方案数 4
+预算策略：达到 ¥19 预警时停止开启新分支并收尾（硬上限 ¥20 CNY）。
+  已运行 11 秒：方案 0 个，成功 0 个，最佳验证分 None，累计费用 ¥0.00
+  已运行 315 秒：方案 1 个，成功 0 个，最佳验证分 None，累计费用 ¥0.82
+  已运行 490 秒：方案 2 个，成功 1 个，最佳验证分 0.752217，累计费用 ¥1.14
+  已运行 522 秒：方案 3 个，成功 2 个，最佳验证分 0.764039，累计费用 ¥1.25
+  已运行 697 秒：方案 4 个，成功 2 个，最佳验证分 0.764039，累计费用 ¥1.42
+  已运行 791 秒：方案 5 个，成功 3 个，最佳验证分 0.764039，累计费用 ¥1.60
+  已运行 850 秒：方案 6 个，成功 3 个，最佳验证分 0.764039，累计费用 ¥1.85
+  已运行 868 秒：方案 8 个，成功 5 个，最佳验证分 0.766502，累计费用 ¥1.90
+  已运行 1042 秒：方案 9 个，成功 6 个，最佳验证分 0.766502，累计费用 ¥2.24
+  已运行 1084 秒：方案 10 个，成功 7 个，最佳验证分 0.766502，累计费用 ¥2.24
+  已运行 1114 秒：方案 11 个，成功 7 个，最佳验证分 0.766502，累计费用 ¥2.24
+  已运行 1203 秒：方案 12 个，成功 8 个，最佳验证分 0.766502，累计费用 ¥2.24
+  已运行 1381 秒：方案 13 个，成功 8 个，最佳验证分 0.766502，累计费用 ¥2.36
+  已运行 1597 秒：方案 14 个，成功 8 个，最佳验证分 0.766502，累计费用 ¥2.70
+  已运行 1675 秒：方案 16 个，成功 10 个，最佳验证分 0.766995，累计费用 ¥2.83
+  已运行 1727 秒：方案 17 个，成功 11 个，最佳验证分 0.771429，累计费用 ¥2.96
+  已运行 1797 秒：方案 18 个，成功 11 个，最佳验证分 0.771429，累计费用 ¥2.96
+  已运行 1946 秒：方案 19 个，成功 12 个，最佳验证分 0.771429，累计费用 ¥3.43
+  已运行 1950 秒：方案 20 个，成功 12 个，最佳验证分 0.771429，累计费用 ¥3.45
+  已运行 2050 秒：方案 21 个，成功 13 个，最佳验证分 0.771429，累计费用 ¥3.76
+  已运行 2129 秒：方案 22 个，成功 14 个，最佳验证分 0.771429，累计费用 ¥3.76
+  已运行 2149 秒：方案 23 个，成功 14 个，最佳验证分 0.771429，累计费用 ¥3.76
+  已运行 2295 秒：方案 24 个，成功 15 个，最佳验证分 0.771429，累计费用 ¥3.94
+  已运行 2330 秒：方案 25 个，成功 16 个，最佳验证分 0.771429，累计费用 ¥4.04
+  已运行 2491 秒：方案 26 个，成功 17 个，最佳验证分 0.771429，累计费用 ¥4.30
+  已运行 2524 秒：方案 27 个，成功 17 个，最佳验证分 0.771429，累计费用 ¥4.31
+  已运行 2722 秒：方案 28 个，成功 17 个，最佳验证分 0.771429，累计费用 ¥4.64
+  已运行 2820 秒：方案 29 个，成功 18 个，最佳验证分 0.771429，累计费用 ¥4.91
+  已运行 2992 秒：方案 30 个，成功 19 个，最佳验证分 0.771429，累计费用 ¥5.28
+  已运行 3103 秒：方案 31 个，成功 20 个，最佳验证分 0.771429，累计费用 ¥5.77
+  已运行 3304 秒：方案 32 个，成功 20 个，最佳验证分 0.771429，累计费用 ¥6.47
+  已运行 3325 秒：方案 33 个，成功 21 个，最佳验证分 0.771429，累计费用 ¥6.50
+  已运行 3432 秒：方案 34 个，成功 22 个，最佳验证分 0.771429，累计费用 ¥6.96
+  已运行 3457 秒：方案 35 个，成功 22 个，最佳验证分 0.771429，累计费用 ¥7.01
+  已运行 3483 秒：方案 36 个，成功 22 个，最佳验证分 0.771429，累计费用 ¥7.12
+  已运行 3635 秒：方案 38 个，成功 22 个，最佳验证分 0.771429，累计费用 ¥7.63
+  已运行 3658 秒：方案 39 个，成功 23 个，最佳验证分 0.771429，累计费用 ¥7.67
+  已运行 3776 秒：方案 40 个，成功 24 个，最佳验证分 0.771429，累计费用 ¥7.79
+  已运行 3890 秒：方案 41 个，成功 25 个，最佳验证分 0.771429，累计费用 ¥7.92
+  已运行 3951 秒：方案 42 个，成功 26 个，最佳验证分 0.771429，累计费用 ¥8.08
+  已运行 4043 秒：方案 44 个，成功 28 个，最佳验证分 0.772414，累计费用 ¥8.36
+  已运行 4155 秒：方案 45 个，成功 29 个，最佳验证分 0.772414，累计费用 ¥8.92
+  已运行 4336 秒：方案 46 个，成功 30 个，最佳验证分 0.775862，累计费用 ¥9.52
+  已运行 4407 秒：方案 48 个，成功 32 个，最佳验证分 0.775862，累计费用 ¥9.68
+  已运行 4626 秒：方案 49 个，成功 33 个，最佳验证分 0.775862，累计费用 ¥10.22
+  已运行 4637 秒：方案 50 个，成功 34 个，最佳验证分 0.775862，累计费用 ¥10.25
+  已运行 4672 秒：方案 51 个，成功 35 个，最佳验证分 0.775862，累计费用 ¥10.30
+  已运行 4717 秒：方案 52 个，成功 36 个，最佳验证分 0.775862，累计费用 ¥10.58
+  已运行 4932 秒：方案 53 个，成功 37 个，最佳验证分 0.775862，累计费用 ¥10.98
+  已运行 4996 秒：方案 54 个，成功 37 个，最佳验证分 0.775862，累计费用 ¥11.22
+  已运行 5031 秒：方案 55 个，成功 38 个，最佳验证分 0.775862，累计费用 ¥11.28
+  已运行 5280 秒：方案 56 个，成功 39 个，最佳验证分 0.775862，累计费用 ¥11.99
+  已运行 5426 秒：方案 58 个，成功 41 个，最佳验证分 0.775862，累计费用 ¥12.43
+  已运行 5489 秒：方案 60 个，成功 43 个，最佳验证分 0.775862，累计费用 ¥12.62
+  已运行 5612 秒：方案 61 个，成功 44 个，最佳验证分 0.775862，累计费用 ¥13.13
+  已运行 5629 秒：方案 62 个，成功 45 个，最佳验证分 0.775862，累计费用 ¥13.19
+  已运行 5646 秒：方案 63 个，成功 46 个，最佳验证分 0.775862，累计费用 ¥13.26
+  已运行 5724 秒：方案 64 个，成功 47 个，最佳验证分 0.775862，累计费用 ¥13.58
+  已运行 5972 秒：方案 65 个，成功 48 个，最佳验证分 0.775862，累计费用 ¥14.31
+  已运行 6030 秒：方案 66 个，成功 49 个，最佳验证分 0.775862，累计费用 ¥14.55
+  已运行 6104 秒：方案 67 个，成功 50 个，最佳验证分 0.775862，累计费用 ¥14.69
+  已运行 6135 秒：方案 68 个，成功 51 个，最佳验证分 0.775862，累计费用 ¥14.80
+  已运行 6247 秒：方案 69 个，成功 51 个，最佳验证分 0.775862，累计费用 ¥15.35
+  已运行 6335 秒：方案 70 个，成功 52 个，最佳验证分 0.775862，累计费用 ¥15.46
+  已运行 6371 秒：方案 71 个，成功 53 个，最佳验证分 0.775862，累计费用 ¥15.52
+  已运行 6378 秒：方案 72 个，成功 54 个，最佳验证分 0.775862，累计费用 ¥15.68
+  已运行 6484 秒：方案 73 个，成功 55 个，最佳验证分 0.775862，累计费用 ¥15.97
+  已运行 6552 秒：方案 75 个，成功 56 个，最佳验证分 0.775862，累计费用 ¥16.15
+  已运行 6669 秒：方案 76 个，成功 57 个，最佳验证分 0.775862，累计费用 ¥16.53
+  已运行 6688 秒：方案 77 个，成功 58 个，最佳验证分 0.775862，累计费用 ¥16.55
+  已运行 6708 秒：方案 78 个，成功 59 个，最佳验证分 0.775862，累计费用 ¥16.72
+  已运行 6742 秒：方案 79 个，成功 59 个，最佳验证分 0.775862，累计费用 ¥16.77
+  已运行 6820 秒：方案 80 个，成功 59 个，最佳验证分 0.775862，累计费用 ¥17.11
+  已运行 6892 秒：方案 81 个，成功 60 个，最佳验证分 0.775862，累计费用 ¥17.26
+  已运行 6937 秒：方案 82 个，成功 61 个，最佳验证分 0.775862，累计费用 ¥17.29
+  已运行 6982 秒：方案 83 个，成功 62 个，最佳验证分 0.775862，累计费用 ¥17.35
+  已运行 7053 秒：方案 84 个，成功 63 个，最佳验证分 0.775862，累计费用 ¥17.40
+Core 已结束，返回码 0，用时 7068 秒。
+
+[6/6] 收集结果
+------------------------------------------------
+方案有效，Core 正常结束；最终评分已完成；未生成可选报告。
+测试集 accuracy：0.7726（1960/2537）
+产出文件：
+  最终预测 CSV         /home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/delivery/predictions.csv
+  最终选择说明           /home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/delivery/final/source.json
+  组合脚本             /home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/delivery/final/combine.py
+  方案脚本             /home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/delivery/final/members/rank_01_1797a7c4b7e04755/solution.py
+  模型文件目录           /home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/delivery/final/members/rank_01_1797a7c4b7e04755/artifacts
+  测试集评分            /home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/adapter/final-evaluation.json
+  交接记录 outcome.json /home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/adapter/outcome.json
+  Core 标准输出        /home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/adapter/core.stdout.log
+  Core 错误输出        /home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/adapter/core.stderr.log
+  Core 运行日志        /home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/delivery/core_logs/superagent.log
+  Core 模型调用记录      /home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/delivery/core_logs/llm_calls.jsonl
+  Core 决策记录        /home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/delivery/core_logs/decisions.jsonl
+  Core 运行摘要        /home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/delivery/core_report/run_summary.md

@@ -1,0 +1,2949 @@
+{
+  "schema_version": "0.1",
+  "task": {
+    "task_id": "headlines_ctr_clean",
+    "modality": "text",
+    "target": "label_pairwise",
+    "classes": [
+      0,
+      1
+    ],
+    "feature_columns": [
+      "headline_A",
+      "headline_B"
+    ],
+    "metric": {
+      "name": "accuracy",
+      "higher_is_better": true
+    },
+    "rows": {
+      "train": 8301,
+      "val": 940,
+      "test": 3232
+    }
+  },
+  "policy": {
+    "validation": {
+      "name": "core_default",
+      "status": "provisional_pending_team_discussion",
+      "adapter_resplits": false,
+      "labeled_validation_visible_to_core": true,
+      "note": "课程 train/val 均作为开发数据交给 Core，Adapter 保留原划分且不另切验证集；Core 默认自行安排内部验证，也可能将 val 并入开发训练数据。此为暂定默认，交付后须讨论。"
+    },
+    "test_label_boundary": {
+      "mode": "separate_paths_on_assignment1_server",
+      "status": "provisional_pending_deployment_discussion",
+      "os_enforced": false,
+      "note": "Core 只接收 task_dir；测试标签保存在其外的 Adapter 私有目录。当前同账号路径分离不是操作系统访问隔离。"
+    },
+    "final_choice": "final",
+    "delivery_mode": "full_script",
+    "cost_control_owner": "external_team_module"
+  },
+  "core_status": {
+    "interface_version": "1.1",
+    "status": "success",
+    "stop_reason": "no_deliverable_action",
+    "started_at": "2026-12-02T11:44:47+08:00",
+    "updated_at": "2026-12-02T16:38:32+08:00",
+    "elapsed_secs": 17625.5,
+    "higher_is_better": true,
+    "direction_source": "cli",
+    "num_nodes": 125,
+    "num_ok_nodes": 81,
+    "num_branches": 5,
+    "best_node_id": "f21f77ad71274e43",
+    "best_score": 0.821277,
+    "best_has_artifacts": true,
+    "ensemble_available": false,
+    "final_available": true,
+    "final_kind": "single",
+    "final_method": "single",
+    "final_metric": "accuracy",
+    "final_validation_score": 0.8212765957446808,
+    "error": null
+  },
+  "core_summary": {
+    "task": {
+      "higher_is_better": true,
+      "direction_source": "cli",
+      "detected_modalities": [
+        "text"
+      ],
+      "pretrained_mode": "catalog",
+      "has_prediction_template": true,
+      "data_preview": "## Directory tree\nprepared_data/  (available to scripts as ./data)\n  sample_predictions.csv (3233 lines)\n  test.csv (3256 lines)\n  train.csv (8353 lines)\n  val.csv (946 lines)\n\n## File previews\n### ./data/sample_predictions.csv\nTHIS IS THE REQUIRED FORMAT OF THE PREDICTION FILE. Follow it exactly. Exact column names, in order: ['id', 'label_pairwise']. If the task description disagrees with this file about the format, this file wins.\n3232 rows, 2 columns:\n  - id: object, 3232 distinct values; most common: 'test_00000000' (1), 'test_00002158' (1), 'test_00002148' (1), 'test_00002149' (1)\n  - label_pairwise: int64, 1 distinct values: 0\n\n### ./data/test.csv\n3232 rows, 3 columns:\n  - id: object, 3232 distinct values; most common: 'test_00000000' (1), 'test_00002158' (1), 'test_00002148' (1), 'test_00002149' (1)\n  - headline_A: object, 3177 distinct values; most common: 'We Broke Down 528 Pages Of The CIA Torture Report Into 8 Twe' (3), 'He Made A Choice. He Took A Life. He Made Another Choice. He' (2), \"He's 7' Tall, Blocks Like A Boss, And Just Said 3 Small Word\" (2), \"A Guy Ate McDonald's For 3 Months And Lost Weight. Here's Wh\" (2)\n  - headline_B: object, 3175 distinct values; most common: '2 People Described The Same Person To A Forensic Artist And ' (3), 'He’s Not A Success In Spite Of The Wheelchair. He’s A Succes' (2), 'The Epic Speech Nicki Minaj Gives About Donald Trump And Sex' (2), 'An Incredibly Disturbing Truth About What Happens To Women I' (2)\n\n### ./data/train.csv\n8301 rows, 4 columns:\n  - id: object, 8301 distinct values; most common: 'train_00000000' (1), 'train_00005513' (1), 'train_00005543' (1), 'train_00005542' (1)\n  - headline_A: object, 7616 distinct values; most common: 'I Had To Stop Watching The News When It Happened. No One Exp' (5), \"Did You Know There's An Abortion Desert In The U.S.? Allow T\" (5), \"If You've Ever Been White, It'd Be Great If You Watched This\" (5), 'If You Think Only Poor People Are On Welfare, Wait Till You ' (5)\n  - headline_B: object, 7662 distinct values; most common: 'The Most Honest And Awful Corporate Ad I Have Ever Laid My E' (5), 'He takes down climate change deniers using only air-quotes a' (4), 'What She Thinks Really Happened To The Missing Nigerian Scho' (4), \"This Commercial May Be In French, But You'll Get The Message\" (4)\n  - label_pairwise: int64, 2 distinct values: 0, 1\n\n### ./data/val.csv\n940 rows, 4 columns:\n  - id: object, 940 distinct values; most common: 'val_00000000' (1), 'val_00000631' (1), 'val_00000619' (1), 'val_00000620' (1)\n  - headline_A: object, 932 distinct values; most common: \"America's Moms Have Looked Around And Found A Few Completely\" (2), 'The Four Types Of Immortality Everyone Believes In. Which On' (2), 'Olivia Wilde Tells A Sexist Movie Critic What She Thinks Abo' (2), \"Here's What Every School Should Put Right Next To The Swing \" (2)\n  - headline_B: object, 931 distinct values; most common: 'Daughters Are Pledging Their Virginity To Their Fathers Like' (2), 'My Favorite Cartoonist Smashes Some Sexist Fairy Tale Tropes' (2), \"George Lucas just pissed off his neighbors, and I couldn't b\" (2), 'This Actress Just Launched The Most Important NSFW Website I' (2)\n  - label_pairwise: int64, 2 distinct values: 0, 1\n\nNote: the column names of the prediction file must follow sample_predictions.csv (when present); it is the final authority on the output format."
+    },
+    "run": {
+      "started_at": "2026-12-02T11:44:47+08:00",
+      "updated_at": "2026-12-02T16:38:32+08:00",
+      "elapsed_secs": 17625.2,
+      "stop_reason": "no_deliverable_action",
+      "time_limit_secs": 604800.0,
+      "max_steps": 500,
+      "num_nodes": 125,
+      "num_ok_nodes": 81,
+      "num_failed_nodes": 44,
+      "num_branches": 5
+    },
+    "best": {
+      "node_id": "f21f77ad71274e43",
+      "score": 0.821277,
+      "kind": "refine",
+      "branch_id": 5,
+      "plan": "Analysis: The single-model validation accuracy (~0.80) is much lower than the 4-member ensemble (0.819), so variance reduction through a stronger, more diverse ensemble is the highest-leverage lever. Two concrete root causes are visible in the run: (1) transformer members systematically peak at epoch 2 and then overfit, and (2) the planned DeBERTa-v3-large member silently fell back to deberta-v3-base, wasting a slot on a near-duplicate of member 1 instead of adding diversity. Additionally, the additive HeadlineScorer is essentially a pure scalar-quality model because the residual head is zero-initialised and only sees the pooled difference, so it cannot capture pairwise competition/complementarity between the two specific headlines.\n\nTarget components: model_def, train_eval\n\n[model_def] Add a low-rank skew-symmetric bilinear interaction head to HeadlineScorer that scores pairs via a^T(U V^T - V U^T)b on the (mean+first) pooled embeddings of A and B, with rank r=8 and zero-initialised final weights so training starts exactly from the current additive model. This term is antisymmetric by construction (h(A,B) = -h(B,A)) and captures genuine pairwise competition/complementarity that the difference-only residual and scalar quality heads cannot express, while remaining cheap. Keep encode(), residual_score(), forward(), score_unique() and predict_pairs() signatures and the msd_k/additive-vs-cross model-type plumbing unchanged so inference loading and the persistent package still work.\n\n[train_eval] Replace the wasted large-backbone member (currently falling back to deberta-v3-base) with an additional genuinely diverse deberta-v3-base member and cap every member at its best epoch using time-aware, patience-1 early stopping (members peak at epoch 2) to free the ~30% wall-clock budget. Use the freed time to grow the ensemble to roughly 5 members spanning additive and cross types with distinct seeds, and change ensemble aggregation to average per-member probabilities (mean of sigmoid) rather than raw logits, since heterogeneous members have mismatched logit scales. Guard the loop with remaining_train_seconds() so validation and full test prediction always finish inside 1800s. Keep seed 42, the fixed ./data/val.csv split with no re-splitting, write_outputs/prepare_pairs/predict_cross_pairs interfaces, the ./out/model inference package, and the final `VALIDATION_SCORE:` line unchanged.",
+      "method_summary": "Analysis: The single-model validation accuracy (~0.80) is much lower than the 4-member ensemble (0.819), so variance reduction through a stronger, more diverse ensemble is the highest-leverage lever. Two concrete root causes are visible in the run: (1) transformer members systematically peak at epoch 2 and then overfit, and (2) the planned DeBERTa-v3-large member silently fell back to deberta-v3-base, wasting a slot on a near-duplicate of member 1 instead of adding diversity. Additionally, the a",
+      "has_artifacts": true,
+      "path": [
+        {
+          "node_id": "f56eae1a7ba64f4e",
+          "kind": "synthesis",
+          "score": 0.794681,
+          "plan": "Overview: The solution uses a shared-weight Siamese DeBERTa-v3 scorer with an additive Bradley-Terry interpretation: each headline gets a scalar “clickability” score from pooled encoder states plus deterministic style features. Pair logits are formed as an antisymmetric difference, with a small odd "
+        },
+        {
+          "node_id": "32d7e452cc5440b5",
+          "kind": "promote",
+          "score": 0.778723,
+          "plan": "Overview: The solution uses a shared-weight Siamese DeBERTa-v3 scorer with an additive Bradley-Terry interpretation: each headline gets a scalar “clickability” score from pooled encoder states plus deterministic style features. Pair logits are formed as an antisymmetric difference, with a small odd "
+        },
+        {
+          "node_id": "671090689784410d",
+          "kind": "borrow",
+          "score": 0.804255,
+          "plan": "Analysis: The current solution already employs the Siamese shared-scorer design that made Reference 1 strong, so architecture is not the bottleneck. The remaining gap is high run-to-run variance: a single 184M-parameter DeBERTa fit on ~8.3k noisy pairwise rows, selected on a 940-row validation set, "
+        },
+        {
+          "node_id": "2f2c18f60f574666",
+          "kind": "retrospect",
+          "score": 0.8,
+          "plan": "Analysis: Every member's validation curve peaks at epoch 1-2 (0.782-0.800) and then decays while train loss keeps falling (0.60→0.33), so the branch is capacity/regularisation-bound, not signal-bound; the only reliable gain so far came from seed/bag averaging (0.7787→0.8043), and the failed attempts"
+        },
+        {
+          "node_id": "a53eb07e531145f4",
+          "kind": "retrospect",
+          "score": 0.810638,
+          "plan": "Analysis: The branch has stalled because every member is the same additive Siamese scorer trained on the same data, so seed averaging saturates: members are highly correlated and all peak around 0.77-0.805 on the noisy 940-row validation set. What worked was variance reduction (0.7787 to 0.8043), bu"
+        },
+        {
+          "node_id": "6c46a0600ce0457b",
+          "kind": "retrospect",
+          "score": 0.819149,
+          "plan": "Analysis: The plateau at ~0.815 is a diversity ceiling, not a capacity or tuning problem: all six ensemble members share the same DeBERTa-v3-base backbone and the same two formulations, so extra seeds only reduce variance while the model class stays identical (Step 5 already showed identical members"
+        },
+        {
+          "node_id": "f21f77ad71274e43",
+          "kind": "refine",
+          "score": 0.821277,
+          "plan": "Analysis: The single-model validation accuracy (~0.80) is much lower than the 4-member ensemble (0.819), so variance reduction through a stronger, more diverse ensemble is the highest-leverage lever. Two concrete root causes are visible in the run: (1) transformer members systematically peak at epoc"
+        }
+      ]
+    },
+    "score_timeline": [
+      {
+        "step": 2,
+        "elapsed_secs": 583.7,
+        "node_id": "5a0aaf88c953491d",
+        "score": 0.714894,
+        "kind": "repair",
+        "branch_id": 2,
+        "plan": "The crash is a `ZeroDivisionError` in `make_pair_features`: `(va + 1.0) / (vb + 1.0)` divides by zero when `vb == -1.0`, which is what `sentiment` (`pos_words - neg_words`) can be. I'll guard the ratio denominator so it can never be zero (in both the original and swapped-feature code paths)."
+      },
+      {
+        "step": 3,
+        "elapsed_secs": 584.9,
+        "node_id": "1dda64558c43481d",
+        "score": 0.781915,
+        "kind": "draft",
+        "branch_id": 1,
+        "plan": "[data_prep] This step cleans and normalises both headline columns, builds three text views per row (headline A, headline B, and a lightweight combined view), and extracts a compact set of style/syntax features per headline together with their A−B differences. Because the target is inherently *pairwi"
+      },
+      {
+        "step": 9,
+        "elapsed_secs": 1318.9,
+        "node_id": "220bcdca38564118",
+        "score": 0.789362,
+        "kind": "refine",
+        "branch_id": 1,
+        "plan": "Analysis: The cross-encoder overfits: training loss falls 0.66→0.31 across three epochs, but validation accuracy peaks at epoch 2 (0.7819) and drops at epoch 3 (0.7755), showing that the joint pair representation memorizes pair-specific patterns rather than learning what makes a headline clickable. "
+      },
+      {
+        "step": 15,
+        "elapsed_secs": 1787.6,
+        "node_id": "f56eae1a7ba64f4e",
+        "score": 0.794681,
+        "kind": "synthesis",
+        "branch_id": 5,
+        "plan": "Overview: The solution uses a shared-weight Siamese DeBERTa-v3 scorer with an additive Bradley-Terry interpretation: each headline gets a scalar “clickability” score from pooled encoder states plus deterministic style features. Pair logits are formed as an antisymmetric difference, with a small odd "
+      },
+      {
+        "step": 39,
+        "elapsed_secs": 3278.0,
+        "node_id": "bf0a185c03064f51",
+        "score": 0.801064,
+        "kind": "retrospect",
+        "branch_id": 1,
+        "plan": "Analysis: Every node on this branch has plateaued at 0.7894 because the pipeline is a single 2-epoch DeBERTa-v3 Siamese scorer whose validation accuracy peaks at epoch 2 and then degrades — a classic high-variance small-data regime where the 940-row validation set makes each single-seed weight snaps"
+      },
+      {
+        "step": 42,
+        "elapsed_secs": 3453.5,
+        "node_id": "61b04f0164264e4c",
+        "score": 0.802128,
+        "kind": "refine",
+        "branch_id": 6,
+        "plan": "Analysis: The current model feeds each pair as one directed cross-encoder sequence A[SEP]B, so it treats the two headlines as a single fused input. As a result it cannot exploit the strong structural fact that headlines recur across many pairs (7616 distinct A / 7662 distinct B in 8301 rows), and it"
+      },
+      {
+        "step": 47,
+        "elapsed_secs": 4051.7,
+        "node_id": "a2ce02d95655470d",
+        "score": 0.805319,
+        "kind": "retrospect",
+        "branch_id": 5,
+        "plan": "Analysis: The trajectory shows the same unchanged solution scoring 0.7947 (Step 1, best at epoch 2 then declining) and 0.7787 (Step 2, 5 epochs) on the identical fixed val.csv split, a 1.6-point swing that is pure run-to-run variance, so the single-model/single-seed point estimate is the dominant so"
+      },
+      {
+        "step": 68,
+        "elapsed_secs": 6933.1,
+        "node_id": "a53eb07e531145f4",
+        "score": 0.810638,
+        "kind": "retrospect",
+        "branch_id": 5,
+        "plan": "Analysis: The branch has stalled because every member is the same additive Siamese scorer trained on the same data, so seed averaging saturates: members are highly correlated and all peak around 0.77-0.805 on the noisy 940-row validation set. What worked was variance reduction (0.7787 to 0.8043), bu"
+      },
+      {
+        "step": 79,
+        "elapsed_secs": 8093.6,
+        "node_id": "da42f0b24aa34137",
+        "score": 0.814894,
+        "kind": "refine",
+        "branch_id": 5,
+        "plan": "Analysis: Every one of the six ensemble members was still improving monotonically at the end of training (additive members 0.780→0.786 at epoch 1 up to 0.800→0.806 at epoch 2, cross members 0.769→0.783 up to 0.787→0.797), and the training loss was still falling sharply (0.585→0.486), showing the mod"
+      },
+      {
+        "step": 103,
+        "elapsed_secs": 12183.0,
+        "node_id": "6c46a0600ce0457b",
+        "score": 0.819149,
+        "kind": "retrospect",
+        "branch_id": 5,
+        "plan": "Analysis: The plateau at ~0.815 is a diversity ceiling, not a capacity or tuning problem: all six ensemble members share the same DeBERTa-v3-base backbone and the same two formulations, so extra seeds only reduce variance while the model class stays identical (Step 5 already showed identical members"
+      },
+      {
+        "step": 109,
+        "elapsed_secs": 13846.7,
+        "node_id": "f21f77ad71274e43",
+        "score": 0.821277,
+        "kind": "refine",
+        "branch_id": 5,
+        "plan": "Analysis: The single-model validation accuracy (~0.80) is much lower than the 4-member ensemble (0.819), so variance reduction through a stronger, more diverse ensemble is the highest-leverage lever. Two concrete root causes are visible in the run: (1) transformer members systematically peak at epoc"
+      }
+    ],
+    "branches": [
+      {
+        "branch_id": 1,
+        "origin_kind": "draft",
+        "origin_plan": "[data_prep] This step cleans and normalises both headline columns, builds three text views per row (headline A, headline B, and a lightweight combined view), and extracts a compact set of style/syntax features per headline together with their A−B differences. Because the target is inherently *pairwi",
+        "num_nodes": 65,
+        "num_ok_nodes": 38,
+        "best_score": 0.808511,
+        "best_node_id": "17130f3643f34082"
+      },
+      {
+        "branch_id": 2,
+        "origin_kind": "draft",
+        "origin_plan": "[data_prep] This step reads the provided train/val/test splits, normalizes and cleans both headlines while preserving casing for ModernBERT, and builds a paired text field plus a rich set of hand-crafted comparative features (length, punctuation, casing, clickbait cues, sentiment counts, and A−B / A",
+        "num_nodes": 3,
+        "num_ok_nodes": 1,
+        "best_score": 0.714894,
+        "best_node_id": "5a0aaf88c953491d"
+      },
+      {
+        "branch_id": 3,
+        "origin_kind": "draft",
+        "origin_plan": "[data_prep] This step ingests the three CSVs, cleans the headline text (Unicode NFKC, control-char/whitespace normalization), and builds a cross-encoder-ready representation for XLM-RoBERTa: separate cleaned `headline_A`/`headline_B` strings (so the tokenizer can build `text`/`text_pair` inputs with",
+        "num_nodes": 8,
+        "num_ok_nodes": 7,
+        "best_score": 0.759574,
+        "best_node_id": "d3fcb1edfbce4517"
+      },
+      {
+        "branch_id": 5,
+        "origin_kind": "synthesis",
+        "origin_plan": "Overview: The solution uses a shared-weight Siamese DeBERTa-v3 scorer with an additive Bradley-Terry interpretation: each headline gets a scalar “clickability” score from pooled encoder states plus deterministic style features. Pair logits are formed as an antisymmetric difference, with a small odd ",
+        "num_nodes": 43,
+        "num_ok_nodes": 30,
+        "best_score": 0.821277,
+        "best_node_id": "f21f77ad71274e43"
+      },
+      {
+        "branch_id": 6,
+        "origin_kind": "synthesis",
+        "origin_plan": "Overview: The new solution uses a shared-weight Siamese DeBERTa-v3 headline scorer with an additive Bradley–Terry formulation plus an odd residual differential head. Each headline gets a scalar clickability score from frozen lower encoder layers, layer-wise decaying upper-layer learning rates, CLS+m",
+        "num_nodes": 6,
+        "num_ok_nodes": 5,
+        "best_score": 0.802128,
+        "best_node_id": "61b04f0164264e4c"
+      }
+    ],
+    "actions": {
+      "draft": {
+        "count": 3,
+        "ok_count": 2,
+        "ok_rate": 0.6667,
+        "improved_count": 0,
+        "mean_gain": null
+      },
+      "refine": {
+        "count": 23,
+        "ok_count": 15,
+        "ok_rate": 0.6522,
+        "improved_count": 6,
+        "mean_gain": -0.003333
+      },
+      "repair": {
+        "count": 31,
+        "ok_count": 26,
+        "ok_rate": 0.8387,
+        "improved_count": 0,
+        "mean_gain": null
+      },
+      "retrospect": {
+        "count": 44,
+        "ok_count": 32,
+        "ok_rate": 0.7273,
+        "improved_count": 10,
+        "mean_gain": -0.008112
+      },
+      "borrow": {
+        "count": 3,
+        "ok_count": 2,
+        "ok_rate": 0.6667,
+        "improved_count": 1,
+        "mean_gain": 0.012234
+      },
+      "synthesis": {
+        "count": 2,
+        "ok_count": 2,
+        "ok_rate": 1.0,
+        "improved_count": 0,
+        "mean_gain": null
+      },
+      "promote": {
+        "count": 19,
+        "ok_count": 2,
+        "ok_rate": 0.1053,
+        "improved_count": 1,
+        "mean_gain": -0.006383
+      }
+    },
+    "key_events": [
+      {
+        "step": 2,
+        "elapsed_secs": 583.7,
+        "type": "repair_succeeded",
+        "node_id": "5a0aaf88c953491d",
+        "detail": "repaired node 032f143bafba4baa"
+      },
+      {
+        "step": 2,
+        "elapsed_secs": 583.7,
+        "type": "new_global_best",
+        "node_id": "5a0aaf88c953491d",
+        "detail": "score 0.714894"
+      },
+      {
+        "step": 3,
+        "elapsed_secs": 584.9,
+        "type": "new_global_best",
+        "node_id": "1dda64558c43481d",
+        "detail": "score 0.781915"
+      },
+      {
+        "step": 7,
+        "elapsed_secs": 888.0,
+        "type": "repair_succeeded",
+        "node_id": "25532e3a77fc4688",
+        "detail": "repaired node 8fe44a7ee35e494f"
+      },
+      {
+        "step": 9,
+        "elapsed_secs": 1318.9,
+        "type": "new_global_best",
+        "node_id": "220bcdca38564118",
+        "detail": "score 0.789362"
+      },
+      {
+        "step": 14,
+        "elapsed_secs": 1550.9,
+        "type": "synthesis",
+        "node_id": "f56eae1a7ba64f4e",
+        "detail": "synthesis from branches [1, 3, 2]"
+      },
+      {
+        "step": 15,
+        "elapsed_secs": 1669.2,
+        "type": "plateau_response",
+        "node_id": "82baa0246e3d4ad0",
+        "detail": "retrospect on node 220bcdca38564118"
+      },
+      {
+        "step": 15,
+        "elapsed_secs": 1669.2,
+        "type": "escalated_prompt",
+        "node_id": "82baa0246e3d4ad0",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 15,
+        "elapsed_secs": 1787.6,
+        "type": "new_global_best",
+        "node_id": "f56eae1a7ba64f4e",
+        "detail": "score 0.794681"
+      },
+      {
+        "step": 19,
+        "elapsed_secs": 1892.2,
+        "type": "plateau_response",
+        "node_id": "566867a80f0846b1",
+        "detail": "retrospect on node cd344105ea6d4ecd"
+      },
+      {
+        "step": 19,
+        "elapsed_secs": 1892.2,
+        "type": "escalated_prompt",
+        "node_id": "566867a80f0846b1",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 19,
+        "elapsed_secs": 1902.8,
+        "type": "plateau_response",
+        "node_id": "182488fbc4e64b36",
+        "detail": "retrospect on node 82baa0246e3d4ad0"
+      },
+      {
+        "step": 19,
+        "elapsed_secs": 1902.8,
+        "type": "escalated_prompt",
+        "node_id": "182488fbc4e64b36",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 21,
+        "elapsed_secs": 2002.3,
+        "type": "plateau_response",
+        "node_id": "6bf99b0efdd543a1",
+        "detail": "retrospect on node 82baa0246e3d4ad0"
+      },
+      {
+        "step": 21,
+        "elapsed_secs": 2002.3,
+        "type": "escalated_prompt",
+        "node_id": "6bf99b0efdd543a1",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 21,
+        "elapsed_secs": 2098.3,
+        "type": "synthesis",
+        "node_id": "a12359bfb32f4c04",
+        "detail": "synthesis from branches [5, 1, 3, 2]"
+      },
+      {
+        "step": 23,
+        "elapsed_secs": 2347.0,
+        "type": "plateau_response",
+        "node_id": "353e0b487f0f489b",
+        "detail": "retrospect on node 6bf99b0efdd543a1"
+      },
+      {
+        "step": 23,
+        "elapsed_secs": 2347.0,
+        "type": "escalated_prompt",
+        "node_id": "353e0b487f0f489b",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 30,
+        "elapsed_secs": 2647.0,
+        "type": "plateau_response",
+        "node_id": "b652f25fccf94be4",
+        "detail": "retrospect on node cd344105ea6d4ecd"
+      },
+      {
+        "step": 30,
+        "elapsed_secs": 2647.0,
+        "type": "escalated_prompt",
+        "node_id": "b652f25fccf94be4",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 33,
+        "elapsed_secs": 2785.3,
+        "type": "plateau_response",
+        "node_id": "070024c7d1734a5a",
+        "detail": "retrospect on node 353e0b487f0f489b"
+      },
+      {
+        "step": 33,
+        "elapsed_secs": 2785.3,
+        "type": "escalated_prompt",
+        "node_id": "070024c7d1734a5a",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 33,
+        "elapsed_secs": 2799.4,
+        "type": "plateau_response",
+        "node_id": "549dcce9858e4f3f",
+        "detail": "retrospect on node 82baa0246e3d4ad0"
+      },
+      {
+        "step": 33,
+        "elapsed_secs": 2799.4,
+        "type": "escalated_prompt",
+        "node_id": "549dcce9858e4f3f",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 34,
+        "elapsed_secs": 2915.9,
+        "type": "plateau_response",
+        "node_id": "bf0a185c03064f51",
+        "detail": "retrospect on node 6bf99b0efdd543a1"
+      },
+      {
+        "step": 34,
+        "elapsed_secs": 2915.9,
+        "type": "escalated_prompt",
+        "node_id": "bf0a185c03064f51",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 37,
+        "elapsed_secs": 3211.3,
+        "type": "plateau_response",
+        "node_id": "4851fb83ae224a40",
+        "detail": "retrospect on node 566867a80f0846b1"
+      },
+      {
+        "step": 37,
+        "elapsed_secs": 3211.3,
+        "type": "escalated_prompt",
+        "node_id": "4851fb83ae224a40",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 38,
+        "elapsed_secs": 3232.6,
+        "type": "plateau_response",
+        "node_id": "0edf69be0b344828",
+        "detail": "retrospect on node b652f25fccf94be4"
+      },
+      {
+        "step": 38,
+        "elapsed_secs": 3232.6,
+        "type": "escalated_prompt",
+        "node_id": "0edf69be0b344828",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 39,
+        "elapsed_secs": 3272.3,
+        "type": "plateau_response",
+        "node_id": "a2ce02d95655470d",
+        "detail": "retrospect on node 32d7e452cc5440b5"
+      },
+      {
+        "step": 39,
+        "elapsed_secs": 3278.0,
+        "type": "new_global_best",
+        "node_id": "bf0a185c03064f51",
+        "detail": "score 0.801064"
+      },
+      {
+        "step": 42,
+        "elapsed_secs": 3453.5,
+        "type": "new_global_best",
+        "node_id": "61b04f0164264e4c",
+        "detail": "score 0.802128"
+      },
+      {
+        "step": 43,
+        "elapsed_secs": 3484.2,
+        "type": "plateau_response",
+        "node_id": "671090689784410d",
+        "detail": "borrow on node 32d7e452cc5440b5"
+      },
+      {
+        "step": 43,
+        "elapsed_secs": 3487.8,
+        "type": "repair_succeeded",
+        "node_id": "c2ac77ae8cfb4cdc",
+        "detail": "repaired node 546f4858e7764a9e"
+      },
+      {
+        "step": 45,
+        "elapsed_secs": 3664.2,
+        "type": "repair_succeeded",
+        "node_id": "428015c31f9b4f78",
+        "detail": "repaired node 0a06ff18a0644d6f"
+      },
+      {
+        "step": 46,
+        "elapsed_secs": 3737.3,
+        "type": "repair_succeeded",
+        "node_id": "144f5a9a065c45fb",
+        "detail": "repaired node c9671daedaef43cf"
+      },
+      {
+        "step": 47,
+        "elapsed_secs": 3804.8,
+        "type": "plateau_response",
+        "node_id": "7716cde6c1bd41d9",
+        "detail": "retrospect on node bf0a185c03064f51"
+      },
+      {
+        "step": 47,
+        "elapsed_secs": 3804.8,
+        "type": "escalated_prompt",
+        "node_id": "7716cde6c1bd41d9",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 47,
+        "elapsed_secs": 4051.7,
+        "type": "new_global_best",
+        "node_id": "a2ce02d95655470d",
+        "detail": "score 0.805319"
+      },
+      {
+        "step": 48,
+        "elapsed_secs": 4077.0,
+        "type": "repair_succeeded",
+        "node_id": "50bb64bf0cd74117",
+        "detail": "repaired node b55ca0d2445a4ce0"
+      },
+      {
+        "step": 49,
+        "elapsed_secs": 4108.7,
+        "type": "plateau_response",
+        "node_id": "9b32c508b4c84bcf",
+        "detail": "retrospect on node 428015c31f9b4f78"
+      },
+      {
+        "step": 49,
+        "elapsed_secs": 4108.7,
+        "type": "escalated_prompt",
+        "node_id": "9b32c508b4c84bcf",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 51,
+        "elapsed_secs": 4233.9,
+        "type": "plateau_response",
+        "node_id": "3d46c950a49b4551",
+        "detail": "retrospect on node c2ac77ae8cfb4cdc"
+      },
+      {
+        "step": 51,
+        "elapsed_secs": 4233.9,
+        "type": "escalated_prompt",
+        "node_id": "3d46c950a49b4551",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 55,
+        "elapsed_secs": 4721.4,
+        "type": "plateau_response",
+        "node_id": "9f7894a9980743f0",
+        "detail": "retrospect on node bf0a185c03064f51"
+      },
+      {
+        "step": 55,
+        "elapsed_secs": 4721.4,
+        "type": "escalated_prompt",
+        "node_id": "9f7894a9980743f0",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 55,
+        "elapsed_secs": 5004.1,
+        "type": "repair_succeeded",
+        "node_id": "559fecc9f854441c",
+        "detail": "repaired node 93f29cda401f40b6"
+      },
+      {
+        "step": 59,
+        "elapsed_secs": 5140.2,
+        "type": "escalated_prompt",
+        "node_id": "fe5f6b218bec458b",
+        "detail": "escalated requirements for refine"
+      },
+      {
+        "step": 61,
+        "elapsed_secs": 5284.3,
+        "type": "plateau_response",
+        "node_id": "12d5270dc09b41d5",
+        "detail": "retrospect on node a2ce02d95655470d"
+      },
+      {
+        "step": 61,
+        "elapsed_secs": 5284.3,
+        "type": "escalated_prompt",
+        "node_id": "12d5270dc09b41d5",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 61,
+        "elapsed_secs": 5299.0,
+        "type": "plateau_response",
+        "node_id": "0d381c20b165435a",
+        "detail": "retrospect on node 7716cde6c1bd41d9"
+      },
+      {
+        "step": 61,
+        "elapsed_secs": 5299.0,
+        "type": "escalated_prompt",
+        "node_id": "0d381c20b165435a",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 62,
+        "elapsed_secs": 5358.1,
+        "type": "plateau_response",
+        "node_id": "bd262e5158684caf",
+        "detail": "retrospect on node 671090689784410d"
+      },
+      {
+        "step": 62,
+        "elapsed_secs": 5358.1,
+        "type": "escalated_prompt",
+        "node_id": "bd262e5158684caf",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 63,
+        "elapsed_secs": 5396.3,
+        "type": "plateau_response",
+        "node_id": "5eeb15feef8c49e2",
+        "detail": "retrospect on node c62114b56c5f490c"
+      },
+      {
+        "step": 63,
+        "elapsed_secs": 5396.3,
+        "type": "escalated_prompt",
+        "node_id": "5eeb15feef8c49e2",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 63,
+        "elapsed_secs": 5439.6,
+        "type": "plateau_response",
+        "node_id": "2f2c18f60f574666",
+        "detail": "retrospect on node 671090689784410d"
+      },
+      {
+        "step": 63,
+        "elapsed_secs": 5439.6,
+        "type": "escalated_prompt",
+        "node_id": "2f2c18f60f574666",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 63,
+        "elapsed_secs": 5491.3,
+        "type": "plateau_response",
+        "node_id": "310c56c6f8204fe0",
+        "detail": "retrospect on node a2ce02d95655470d"
+      },
+      {
+        "step": 63,
+        "elapsed_secs": 5491.3,
+        "type": "escalated_prompt",
+        "node_id": "310c56c6f8204fe0",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 63,
+        "elapsed_secs": 5499.4,
+        "type": "plateau_response",
+        "node_id": "f275e7a7ee2d47ea",
+        "detail": "retrospect on node 688ffaa273db414a"
+      },
+      {
+        "step": 63,
+        "elapsed_secs": 5499.4,
+        "type": "escalated_prompt",
+        "node_id": "f275e7a7ee2d47ea",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 65,
+        "elapsed_secs": 6046.4,
+        "type": "plateau_response",
+        "node_id": "a53eb07e531145f4",
+        "detail": "retrospect on node 2f2c18f60f574666"
+      },
+      {
+        "step": 65,
+        "elapsed_secs": 6046.4,
+        "type": "escalated_prompt",
+        "node_id": "a53eb07e531145f4",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 65,
+        "elapsed_secs": 6127.0,
+        "type": "repair_succeeded",
+        "node_id": "2ce03e50e93f4bac",
+        "detail": "repaired node 182488fbc4e64b36"
+      },
+      {
+        "step": 67,
+        "elapsed_secs": 6210.1,
+        "type": "plateau_response",
+        "node_id": "7ced063164744558",
+        "detail": "retrospect on node 2ce03e50e93f4bac"
+      },
+      {
+        "step": 67,
+        "elapsed_secs": 6210.1,
+        "type": "escalated_prompt",
+        "node_id": "7ced063164744558",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 67,
+        "elapsed_secs": 6260.9,
+        "type": "plateau_response",
+        "node_id": "53bd2782a8d945f0",
+        "detail": "retrospect on node 5eeb15feef8c49e2"
+      },
+      {
+        "step": 67,
+        "elapsed_secs": 6260.9,
+        "type": "escalated_prompt",
+        "node_id": "53bd2782a8d945f0",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 68,
+        "elapsed_secs": 6844.5,
+        "type": "plateau_response",
+        "node_id": "626ebb84e3cf466e",
+        "detail": "retrospect on node c62114b56c5f490c"
+      },
+      {
+        "step": 68,
+        "elapsed_secs": 6844.5,
+        "type": "escalated_prompt",
+        "node_id": "626ebb84e3cf466e",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 68,
+        "elapsed_secs": 6933.1,
+        "type": "new_global_best",
+        "node_id": "a53eb07e531145f4",
+        "detail": "score 0.810638"
+      },
+      {
+        "step": 69,
+        "elapsed_secs": 6982.4,
+        "type": "plateau_response",
+        "node_id": "b92a80555d1b4732",
+        "detail": "borrow on node 9f7894a9980743f0"
+      },
+      {
+        "step": 73,
+        "elapsed_secs": 7159.9,
+        "type": "repair_succeeded",
+        "node_id": "f98ab8e1c26a415c",
+        "detail": "repaired node 2b6f8d24095948b2"
+      },
+      {
+        "step": 75,
+        "elapsed_secs": 7269.3,
+        "type": "plateau_response",
+        "node_id": "ad33bd83aae241b6",
+        "detail": "retrospect on node 7ced063164744558"
+      },
+      {
+        "step": 75,
+        "elapsed_secs": 7269.3,
+        "type": "escalated_prompt",
+        "node_id": "ad33bd83aae241b6",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 75,
+        "elapsed_secs": 7318.3,
+        "type": "repair_succeeded",
+        "node_id": "e92ad9ce751f4871",
+        "detail": "repaired node 6439b730c7a2408d"
+      },
+      {
+        "step": 75,
+        "elapsed_secs": 7318.3,
+        "type": "chain_ended",
+        "node_id": "e92ad9ce751f4871",
+        "detail": "chain ended after repeated attempts without progress"
+      },
+      {
+        "step": 77,
+        "elapsed_secs": 7743.7,
+        "type": "plateau_response",
+        "node_id": "4ff068205b354f50",
+        "detail": "borrow on node 7ced063164744558"
+      },
+      {
+        "step": 79,
+        "elapsed_secs": 8093.6,
+        "type": "new_global_best",
+        "node_id": "da42f0b24aa34137",
+        "detail": "score 0.814894"
+      },
+      {
+        "step": 80,
+        "elapsed_secs": 8190.4,
+        "type": "repair_succeeded",
+        "node_id": "40c1e0c6dc074b9c",
+        "detail": "repaired node 55264fa062f049dc"
+      },
+      {
+        "step": 81,
+        "elapsed_secs": 8360.2,
+        "type": "plateau_response",
+        "node_id": "7e27198b98424485",
+        "detail": "retrospect on node ad33bd83aae241b6"
+      },
+      {
+        "step": 81,
+        "elapsed_secs": 8360.2,
+        "type": "escalated_prompt",
+        "node_id": "7e27198b98424485",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 81,
+        "elapsed_secs": 8704.9,
+        "type": "repair_succeeded",
+        "node_id": "0227707e662d4bae",
+        "detail": "repaired node c80dc1788042431d"
+      },
+      {
+        "step": 85,
+        "elapsed_secs": 8884.7,
+        "type": "plateau_response",
+        "node_id": "38f7ed306030435d",
+        "detail": "retrospect on node 50bb64bf0cd74117"
+      },
+      {
+        "step": 85,
+        "elapsed_secs": 8884.7,
+        "type": "escalated_prompt",
+        "node_id": "38f7ed306030435d",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 86,
+        "elapsed_secs": 9027.7,
+        "type": "plateau_response",
+        "node_id": "745dda31dc624d22",
+        "detail": "retrospect on node 4ff068205b354f50"
+      },
+      {
+        "step": 86,
+        "elapsed_secs": 9027.7,
+        "type": "escalated_prompt",
+        "node_id": "745dda31dc624d22",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 88,
+        "elapsed_secs": 9433.6,
+        "type": "repair_succeeded",
+        "node_id": "954fc7c7957c45b0",
+        "detail": "repaired node 000f183456144c4f"
+      },
+      {
+        "step": 89,
+        "elapsed_secs": 9802.4,
+        "type": "repair_succeeded",
+        "node_id": "8c0d47f6ad0a49d5",
+        "detail": "repaired node 4851fb83ae224a40"
+      },
+      {
+        "step": 92,
+        "elapsed_secs": 10160.9,
+        "type": "repair_succeeded",
+        "node_id": "6e13dcbd998040ba",
+        "detail": "repaired node e611fa1650064253"
+      },
+      {
+        "step": 93,
+        "elapsed_secs": 10369.1,
+        "type": "repair_succeeded",
+        "node_id": "39429a6d3bb84f24",
+        "detail": "repaired node ac36cc4cd2114d9e"
+      },
+      {
+        "step": 95,
+        "elapsed_secs": 10470.1,
+        "type": "plateau_response",
+        "node_id": "7b86954532da4069",
+        "detail": "retrospect on node 6e13dcbd998040ba"
+      },
+      {
+        "step": 95,
+        "elapsed_secs": 10470.1,
+        "type": "escalated_prompt",
+        "node_id": "7b86954532da4069",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 95,
+        "elapsed_secs": 10537.4,
+        "type": "repair_succeeded",
+        "node_id": "37a05384e81f4ff1",
+        "detail": "repaired node 0edf69be0b344828"
+      },
+      {
+        "step": 96,
+        "elapsed_secs": 10560.8,
+        "type": "plateau_response",
+        "node_id": "7f0061d7b169483a",
+        "detail": "retrospect on node b8fab64b5f264bc8"
+      },
+      {
+        "step": 96,
+        "elapsed_secs": 10560.8,
+        "type": "escalated_prompt",
+        "node_id": "7f0061d7b169483a",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 96,
+        "elapsed_secs": 10603.6,
+        "type": "plateau_response",
+        "node_id": "5fb381140c0b4cf4",
+        "detail": "retrospect on node da42f0b24aa34137"
+      },
+      {
+        "step": 96,
+        "elapsed_secs": 10603.6,
+        "type": "escalated_prompt",
+        "node_id": "5fb381140c0b4cf4",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 97,
+        "elapsed_secs": 10727.2,
+        "type": "plateau_response",
+        "node_id": "388f72920b744453",
+        "detail": "retrospect on node da42f0b24aa34137"
+      },
+      {
+        "step": 97,
+        "elapsed_secs": 10727.2,
+        "type": "escalated_prompt",
+        "node_id": "388f72920b744453",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 98,
+        "elapsed_secs": 10945.5,
+        "type": "repair_succeeded",
+        "node_id": "01d79f9afaf647cc",
+        "detail": "repaired node 9b32c508b4c84bcf"
+      },
+      {
+        "step": 99,
+        "elapsed_secs": 11005.9,
+        "type": "plateau_response",
+        "node_id": "348b3ee397504318",
+        "detail": "retrospect on node 626ebb84e3cf466e"
+      },
+      {
+        "step": 99,
+        "elapsed_secs": 11005.9,
+        "type": "escalated_prompt",
+        "node_id": "348b3ee397504318",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 100,
+        "elapsed_secs": 11089.7,
+        "type": "plateau_response",
+        "node_id": "6c46a0600ce0457b",
+        "detail": "retrospect on node a53eb07e531145f4"
+      },
+      {
+        "step": 100,
+        "elapsed_secs": 11089.7,
+        "type": "escalated_prompt",
+        "node_id": "6c46a0600ce0457b",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 100,
+        "elapsed_secs": 11399.5,
+        "type": "repair_succeeded",
+        "node_id": "35c1883adc4a4989",
+        "detail": "repaired node febfbc1244b747d3"
+      },
+      {
+        "step": 101,
+        "elapsed_secs": 11526.6,
+        "type": "plateau_response",
+        "node_id": "20e2388058f543b0",
+        "detail": "retrospect on node 53bd2782a8d945f0"
+      },
+      {
+        "step": 101,
+        "elapsed_secs": 11526.6,
+        "type": "escalated_prompt",
+        "node_id": "20e2388058f543b0",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 102,
+        "elapsed_secs": 11979.5,
+        "type": "repair_succeeded",
+        "node_id": "217a34ab92b44132",
+        "detail": "repaired node 82b86640e2d64a06"
+      },
+      {
+        "step": 103,
+        "elapsed_secs": 12183.0,
+        "type": "new_global_best",
+        "node_id": "6c46a0600ce0457b",
+        "detail": "score 0.819149"
+      },
+      {
+        "step": 106,
+        "elapsed_secs": 12339.9,
+        "type": "plateau_response",
+        "node_id": "17130f3643f34082",
+        "detail": "retrospect on node 217a34ab92b44132"
+      },
+      {
+        "step": 106,
+        "elapsed_secs": 12339.9,
+        "type": "escalated_prompt",
+        "node_id": "17130f3643f34082",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 106,
+        "elapsed_secs": 12801.5,
+        "type": "repair_succeeded",
+        "node_id": "c050711f14204507",
+        "detail": "repaired node fe5f6b218bec458b"
+      },
+      {
+        "step": 109,
+        "elapsed_secs": 13235.0,
+        "type": "plateau_response",
+        "node_id": "5f03c3436b3644c9",
+        "detail": "retrospect on node 0227707e662d4bae"
+      },
+      {
+        "step": 109,
+        "elapsed_secs": 13235.0,
+        "type": "escalated_prompt",
+        "node_id": "5f03c3436b3644c9",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 109,
+        "elapsed_secs": 13846.7,
+        "type": "new_global_best",
+        "node_id": "f21f77ad71274e43",
+        "detail": "score 0.821277"
+      },
+      {
+        "step": 110,
+        "elapsed_secs": 14026.3,
+        "type": "repair_succeeded",
+        "node_id": "ef3137d26adc46b0",
+        "detail": "repaired node 12d5270dc09b41d5"
+      },
+      {
+        "step": 111,
+        "elapsed_secs": 14436.2,
+        "type": "repair_succeeded",
+        "node_id": "2d3718d9da52467a",
+        "detail": "repaired node bd262e5158684caf"
+      },
+      {
+        "step": 113,
+        "elapsed_secs": 14639.1,
+        "type": "plateau_response",
+        "node_id": "e4ce61ec36de4b87",
+        "detail": "retrospect on node d207b62858e8400c"
+      },
+      {
+        "step": 113,
+        "elapsed_secs": 14639.1,
+        "type": "escalated_prompt",
+        "node_id": "e4ce61ec36de4b87",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 114,
+        "elapsed_secs": 14828.1,
+        "type": "repair_succeeded",
+        "node_id": "73e61632c21c42ff",
+        "detail": "repaired node f275e7a7ee2d47ea"
+      },
+      {
+        "step": 116,
+        "elapsed_secs": 15239.9,
+        "type": "plateau_response",
+        "node_id": "d3fcb1edfbce4517",
+        "detail": "retrospect on node e4ce61ec36de4b87"
+      },
+      {
+        "step": 116,
+        "elapsed_secs": 15239.9,
+        "type": "escalated_prompt",
+        "node_id": "d3fcb1edfbce4517",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 117,
+        "elapsed_secs": 15438.9,
+        "type": "escalated_prompt",
+        "node_id": "df7b826251c54a7a",
+        "detail": "escalated requirements for refine"
+      },
+      {
+        "step": 117,
+        "elapsed_secs": 15593.6,
+        "type": "repair_succeeded",
+        "node_id": "954cb47af8834024",
+        "detail": "repaired node ea71536ba4314bb2"
+      },
+      {
+        "step": 119,
+        "elapsed_secs": 15959.9,
+        "type": "repair_succeeded",
+        "node_id": "a0477673d2ff4886",
+        "detail": "repaired node b3b74c8c1e5b4fb7"
+      },
+      {
+        "step": 122,
+        "elapsed_secs": 16056.3,
+        "type": "plateau_response",
+        "node_id": "d494fe7e69a1410a",
+        "detail": "retrospect on node f21f77ad71274e43"
+      },
+      {
+        "step": 122,
+        "elapsed_secs": 16056.3,
+        "type": "escalated_prompt",
+        "node_id": "d494fe7e69a1410a",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 122,
+        "elapsed_secs": 16084.3,
+        "type": "plateau_response",
+        "node_id": "1797de5eb04446fe",
+        "detail": "retrospect on node c11d64cb9d3a4c0e"
+      },
+      {
+        "step": 122,
+        "elapsed_secs": 16084.3,
+        "type": "escalated_prompt",
+        "node_id": "1797de5eb04446fe",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 122,
+        "elapsed_secs": 16189.4,
+        "type": "plateau_response",
+        "node_id": "d6918b7aaba94293",
+        "detail": "retrospect on node a0477673d2ff4886"
+      },
+      {
+        "step": 122,
+        "elapsed_secs": 16189.4,
+        "type": "escalated_prompt",
+        "node_id": "d6918b7aaba94293",
+        "detail": "escalated requirements for retrospect"
+      },
+      {
+        "step": 122,
+        "elapsed_secs": 16377.5,
+        "type": "plateau_response",
+        "node_id": "52f21bf619774714",
+        "detail": "retrospect on node 6c46a0600ce0457b"
+      },
+      {
+        "step": 122,
+        "elapsed_secs": 16377.5,
+        "type": "escalated_prompt",
+        "node_id": "52f21bf619774714",
+        "detail": "escalated requirements for retrospect"
+      }
+    ],
+    "top_solutions": [
+      {
+        "rank": 1,
+        "node_id": "f21f77ad71274e43",
+        "score": 0.821277,
+        "branch_id": 5,
+        "kind": "refine",
+        "method_summary": "Analysis: The single-model validation accuracy (~0.80) is much lower than the 4-member ensemble (0.819), so variance reduction through a stronger, more diverse ensemble is the highest-leverage lever. Two concrete root causes are visible in the run: (1) transformer members systematically peak at epoch 2 and then overfit, and (2) the planned DeBERTa-v3-large member silently fell back to deberta-v3-base, wasting a slot on a near-duplicate of member 1 instead of adding diversity. Additionally, the a",
+        "has_artifacts": true
+      },
+      {
+        "rank": 2,
+        "node_id": "c11d64cb9d3a4c0e",
+        "score": 0.820213,
+        "branch_id": 5,
+        "kind": "refine",
+        "method_summary": "Data preprocessing: loads train/val/test CSVs of headline pairs, tokenizes unique headlines (max_len 64) and cross-encoded pairs (max_len 96) with DeBERTa-v3 tokenizer. Feature engineering: 17 handcrafted style features per headline (length, word stats, punctuation, sentiment/clickbait/pronoun counts, caps, quotes, etc.). Model architecture: ensemble of additive HeadlineScorer (shared backbone with mean+first pooling, quality+style heads, antisymmetric residual and skew-symmetric bilinear pair interaction) and CrossEncoderScorer (pairwise cross-encoded with antisymmetric averaging); trained with BCE label smoothing, layer-decay AdamW, cosine schedule, EMA, and early stopping. Validation: fixed dedicated val.csv, accuracy metric, ensemble by averaging per-member sigmoid probabilities.",
+        "has_artifacts": true
+      },
+      {
+        "rank": 3,
+        "node_id": "6c46a0600ce0457b",
+        "score": 0.819149,
+        "branch_id": 5,
+        "kind": "retrospect",
+        "method_summary": "Data preprocessing: loads train/val/test CSVs of headline pairs, tokenizes unique headlines (max_len 64) and cross-encoded pairs (max_len 96) with a DeBERTa tokenizer. Feature engineering: computes 17 handcrafted style features per headline (length, word stats, punctuation, sentiment/clickbait/pronoun word counts, casing, etc.). Model architecture and training: an ensemble of additive siamese scorers (shared backbone with mean+first pooling, quality+style heads, antisymmetric residual) and cross-encoder scorers (pairwise concatenated input, antisymmetric output), trained with smoothed BCE, layer-decay AdamW, cosine schedule, gradient accumulation, and best-epoch checkpointing. Validation: evaluates on a fixed dedicated val.csv using accuracy, averaging logits across ensemble members.",
+        "has_artifacts": true
+      },
+      {
+        "rank": 4,
+        "node_id": "d494fe7e69a1410a",
+        "score": 0.817021,
+        "branch_id": 5,
+        "kind": "retrospect",
+        "method_summary": "Data preprocessing: loads train/val/test CSVs, tokenizes headlines with DeBERTa-v3-base tokenizer (max_len 64 for additive, 96 for cross pairs), and builds unique-text pair indices plus engineered style features. Feature engineering: 17 handcrafted style features (length, punctuation, sentiment/clickbait word counts, caps, etc.) plus TF-IDF/SVD-based pairwise lexical features for the GBM member. Model architecture and training: ensemble of HeadlineScorer (additive with skew-symmetric bilinear and antisymmetric residual heads) and CrossEncoderScorer (concatenated pair encoding), trained with BCE label smoothing, layer-decay AdamW, cosine schedule, frozen lower layers, and early stopping; a LightGBM model on engineered features is added as a non-neural member. Validation: evaluated on the fixed dedicated val.csv using accuracy, with ensemble averaging of member probabilities and a fixed 0.2 GBM fusion weight.",
+        "has_artifacts": true
+      },
+      {
+        "rank": 5,
+        "node_id": "da42f0b24aa34137",
+        "score": 0.814894,
+        "branch_id": 5,
+        "kind": "refine",
+        "method_summary": "Data preprocessing: loads train/val/test CSVs of headline pairs, tokenizes headlines with a DeBERTa-v3-base tokenizer (max_len 64 for additive, 96 for cross-encoder), and builds unique-text pair datasets. Feature engineering: computes 17 handcrafted style features per headline (length, word stats, punctuation, sentiment/clickbait/pronoun word counts, capitalization, etc.). Model architecture and training: an ensemble of 2 additive HeadlineScorer models (shared backbone with mean+first pooling, quality+style heads, antisymmetric residual) and 2 CrossEncoderScorer models (pairwise concatenated input with antisymmetric output), trained with AdamW, layer-wise LR decay, frozen lower layers, cosine schedule, and label-smoothed BCE for 4 epochs. Validation: uses a fixed dedicated val.csv, tracks best-validation weights per member, and averages member logits to produce final predictions and accuracy.",
+        "has_artifacts": true
+      },
+      {
+        "rank": 6,
+        "node_id": "17130f3643f34082",
+        "score": 0.808511,
+        "branch_id": 1,
+        "kind": "retrospect",
+        "method_summary": "Data preprocessing: loads train/val/test CSVs, cleans headlines (Unicode normalization, whitespace/punctuation normalization), and builds text views. Feature engineering: computes per-headline style/syntax features (length, casing, punctuation, keyword flags) for A and B plus antisymmetric differences, and adds Bradley-Terry prior strength/count features fit only on the training split. Model architecture and training: a shared-weight Siamese DeBERTa-v3 scorer producing a scalar clickability logit per headline with an antisymmetric interaction head plus a style MLP, trained with label-smoothed BCE, AdamW with layer-wise LR decay, cosine schedule, and 6-member ensemble with stratified 90% sub-bags and per-member seeds. Validation: evaluates on the fixed provided val split using accuracy on label_pairwise, averaging member probabilities.",
+        "has_artifacts": true
+      },
+      {
+        "rank": 7,
+        "node_id": "7ced063164744558",
+        "score": 0.806383,
+        "branch_id": 1,
+        "kind": "retrospect",
+        "method_summary": "Data preprocessing: loads train/val/test CSVs, cleans headlines (unicode normalization, whitespace/quote normalization), and builds text views. Feature engineering: per-headline style/syntax features (length, caps, punctuation, keyword flags) for A, B, and antisymmetric differences D_*, plus word/char TF-IDF pair features. Model: a shared-weight Siamese DeBERTa-v3 scorer producing s(A)-s(B) (exactly antisymmetric) with first-token+mean pooling and a GELU head, plus a TF-IDF+LightGBM lexical member. Training: 4-fold stratified bagging with AdamW (separate backbone/head LRs), cosine schedule, label-smoothed BCE, best-epoch selection on inner validation; LightGBM trained with 5-fold OOF. Validation: fixed val split accuracy, with blend weight chosen on OOF train predictions.",
+        "has_artifacts": false
+      },
+      {
+        "rank": 8,
+        "node_id": "4ff068205b354f50",
+        "score": 0.805319,
+        "branch_id": 1,
+        "kind": "borrow",
+        "method_summary": "Data preprocessing: loads train/val/test CSVs, cleans headlines (Unicode normalization, whitespace/punctuation normalization), and builds text views. Feature engineering: per-headline style/syntax features (length, casing, punctuation, keyword flags) for A and B plus antisymmetric differences D_*, and TF-IDF word/char pair features for a lexical member. Model architecture and training: shared-weight Siamese DeBERTa-v3 scorer producing s(A)-s(B) with style MLP, trained with label-smoothed BCE over 4 stratified folds (3 epochs, best epoch by inner val), plus 2 antisymmetric cross-encoder members and a 5-fold LightGBM on TF-IDF features (zero blend weight). Validation: fixed provided val split, accuracy on label_pairwise, with ensemble averaging of member probabilities.",
+        "has_artifacts": false
+      },
+      {
+        "rank": 9,
+        "node_id": "61b04f0164264e4c",
+        "score": 0.802128,
+        "branch_id": 6,
+        "kind": "refine",
+        "method_summary": "Data preprocessing: tokenizes headline pairs with a DeBERTa tokenizer (max_len=64) and extracts 48 handcrafted style features per headline, standardized using train-set statistics. Feature engineering: lexical/syntactic features including length, punctuation, pronoun counts, sentiment word counts, clickbait word ratios, and start-word indicators. Model architecture and training: a Siamese shared-encoder scorer using DeBERTa-v3-base with [CLS;mean] pooling concatenated with style features, scored by a shared MLP head; pair logit is s_A - s_B; trained with layer-wise LR decay, frozen bottom layers, label smoothing, cosine schedule, gradient clipping, and EMA weights. Validation: evaluates EMA model accuracy on the dedicated val.csv split and writes predictions/probabilities for val and test.",
+        "has_artifacts": false
+      },
+      {
+        "rank": 10,
+        "node_id": "bf0a185c03064f51",
+        "score": 0.801064,
+        "branch_id": 1,
+        "kind": "retrospect",
+        "method_summary": "Data preprocessing: loads train/val/test CSVs, cleans headlines (Unicode normalization, whitespace/quote normalization), and builds text views. Feature engineering: computes per-headline style/syntax features (length, casing, punctuation, question/attention keywords) for A and B plus antisymmetric differences, and adds Bradley-Terry prior strength/count features via out-of-fold logistic regression on the comparison graph. Model architecture and training: a shared-weight Siamese DeBERTa-v3 encoder scores each headline (first-token + masked-mean pooling plus a style MLP), with pair logit = s(A) - s(B); trained with label-smoothed BCE, AdamW with separate backbone/head learning rates, cosine schedule, and a 4-member ensemble each trained on stratified 90% sub-bags. Validation: evaluates accuracy on the fixed val split, averaging member logits for the final blended prediction.",
+        "has_artifacts": false
+      },
+      {
+        "rank": 11,
+        "node_id": "9f7894a9980743f0",
+        "score": 0.8,
+        "branch_id": 1,
+        "kind": "retrospect",
+        "method_summary": "Data preprocessing cleans headlines (Unicode normalization, whitespace/quote normalization) and loads fixed train/val/test splits. Feature engineering computes per-headline style/syntax features (length, casing, punctuation, keyword flags) plus Bradley-Terry prior strengths fit on the training split, forming A/B/D (difference) columns. Model architecture is a shared-weight Siamese DeBERTa-v3 scorer producing a scalar clickability logit per headline with pair score s(A)-s(B), combined with a style MLP; training uses label-smoothed BCE, AdamW with layer-wise LR decay, cosine schedule, and 4-member ensemble with stratified 90% sub-bags and per-member seeds. Validation uses the provided fixed val split, selecting members on an inner training split and reporting accuracy on label_pairwise, with final predictions from probability-averaged ensemble.",
+        "has_artifacts": false
+      },
+      {
+        "rank": 12,
+        "node_id": "a12359bfb32f4c04",
+        "score": 0.793617,
+        "branch_id": 6,
+        "kind": "synthesis",
+        "method_summary": "Overview: The new solution uses a shared-weight Siamese DeBERTa-v3 headline scorer with an additive Bradley–Terry formulation plus an odd residual differential head. Each headline gets a scalar clickability score from frozen lower encoder layers, layer-wise decaying upper-layer learning rates, CLS+mean pooling, and deterministic style features. Pair logits are antisymmetric by construction: `score(A) - score(B)` plus an odd residual over pooled/style differences. Training uses pairwise BCE with ",
+        "has_artifacts": false
+      },
+      {
+        "rank": 13,
+        "node_id": "2b96a6c28e724651",
+        "score": 0.792553,
+        "branch_id": 6,
+        "kind": "refine",
+        "method_summary": "Data preprocessing: loads train/val/test CSVs, tokenizes headline pairs with a DeBERTa-v3 tokenizer at max length 64, and computes standardized handcrafted style features per headline. Feature engineering: 48 style features including length, word stats, punctuation counts, pronoun counts, sentiment/clickbait word ratios, and start-word indicators. Model architecture and training: a symmetric shared-encoder scorer producing logit = s(A) - s(B) plus an antisymmetric bilinear pair interaction and an odd style-difference MLP, trained with AdamW using layer-wise learning rate decay, label smoothing, gradient clipping, cosine schedule with warmup, and EMA weights. Validation: evaluates EMA model accuracy on the dedicated val.csv split without resplitting, saving predictions and probabilities.",
+        "has_artifacts": false
+      },
+      {
+        "rank": 14,
+        "node_id": "d3fcb1edfbce4517",
+        "score": 0.759574,
+        "branch_id": 3,
+        "kind": "retrospect",
+        "method_summary": "Data preprocessing: reads train/val/test CSVs, cleans headlines via NFKC normalization and control/zero-width/whitespace removal, and applies antisymmetric swap augmentation (swap A/B, flip label) to the training split only. Feature engineering: per-headline numeric features (length, digits, punctuation, WH-words, 'you', etc.) emitted as A_f, B_f, and antisymmetric D_f=A_f-B_f, plus a TF-IDF (word 1-2gram + char_wb 3-5gram) difference vector feeding a bias-free logistic ranker. Model architecture and training: an antisymmetric Siamese XLM-RoBERTa cross-encoder with a pure additive Bradley-Terry scorer s=q(A)-q(B)+w·(D*scale), trained with layer-wise LR decay, frozen bottom layers, label smoothing, and 5-fold bagging for 3 epochs per fold. Validation: dedicated untouched val.csv, with lexical alpha selected via OOF train accuracy and final predictions from the fused softmax of the bagged neural ensemble plus scaled lexical score.",
+        "has_artifacts": false
+      },
+      {
+        "rank": 15,
+        "node_id": "d207b62858e8400c",
+        "score": 0.754255,
+        "branch_id": 3,
+        "kind": "refine",
+        "method_summary": "Data preprocessing: reads train/val/test CSVs, cleans headlines via NFKC normalization and control/zero-width/whitespace removal, and applies antisymmetric swap augmentation (swap A/B, flip label) to the training split only. Feature engineering: per-headline numeric features (length, digits, punctuation, WH-words, 'you', etc.) emitted as A_*, B_*, and antisymmetric D_* differences, with D_* scaled by train-only std. Model architecture: shared XLM-RoBERTa encoder with mean pooling, a bias-free two-layer MLP quality head (Bradley-Terry additive prior) plus an odd residual differential head over [pool_A - pool_B, D_features], guaranteeing score(B,A) = -score(A,B). Training: AdamW with layer-wise LR decay, frozen bottom 4 layers, label-smoothed cross-entropy, bf16 autocast, early stopping on val accuracy. Validation: dedicated untouched ./data/val.csv, accuracy from argmax of the two-class softmax.",
+        "has_artifacts": false
+      },
+      {
+        "rank": 16,
+        "node_id": "4f59f9834b5f40ac",
+        "score": 0.753191,
+        "branch_id": 3,
+        "kind": "draft",
+        "method_summary": "Data preprocessing: reads train/val/test CSVs, deduplicates by id, cleans headlines via NFKC normalization and control/zero-width/whitespace removal, and augments training with antisymmetric A/B swaps with flipped labels. Feature engineering: per-headline numeric features (length, word count, digits, punctuation, WH-start, 'you', etc.) emitted as A_*, B_*, and antisymmetric D_* differences, with D_* scaled by train std. Model: a Siamese XLM-RoBERTa encoder with mean-pooled, L2-normalized headline embeddings; the difference of pooled embeddings concatenated with D-features feeds a bias-free (odd) MLP head producing a scalar score, output as [-score, score] for two classes, guaranteeing antisymmetry. Training: AdamW with discriminative LRs, linear warmup schedule, label-smoothed cross-entropy, bf16 autocast, gradient clipping, early stopping on the dedicated val split. Validation: accuracy computed on the untouched ./data/val.csv via argmax of the two-class softmax.",
+        "has_artifacts": false
+      },
+      {
+        "rank": 17,
+        "node_id": "e4ce61ec36de4b87",
+        "score": 0.751064,
+        "branch_id": 3,
+        "kind": "retrospect",
+        "method_summary": "Data preprocessing: reads train/val/test CSVs, deduplicates by id, applies NFKC normalization plus zero-width/control-char/whitespace cleaning, and augments training with antisymmetric A/B swaps and label flips. Feature engineering: per-headline numeric features (length, digits, punctuation, WH-start, 'you', etc.) emitted as A_f, B_f, and antisymmetric D_f=A_f-B_f, with D features scaled by inverse std. Model architecture and training: shared XLM-RoBERTa encoder with mean pooling and L2 normalization, a Bradley-Terry additive quality head q(A)-q(B) plus an odd residual head over [pool(A)-pool(B), scaled D features], trained with cross-entropy (label smoothing 0.05), layer-wise LR decay, frozen bottom layers, bf16 autocast, and early stopping on val accuracy. A separate antisymmetric TF-IDF (word+char) logistic ranker with fit_intercept=False is fit on the training split and fused with the neural score (alpha=0.5, normalized by train std). Validation: dedicated untouched ./data/val.csv, accuracy of argmax over the two-class softmax of the fused antisymmetric scorer.",
+        "has_artifacts": false
+      },
+      {
+        "rank": 18,
+        "node_id": "989a7304d92b42b2",
+        "score": 0.735106,
+        "branch_id": 6,
+        "kind": "refine",
+        "method_summary": "Data preprocessing: loads train/val/test CSVs of headline pairs, tokenizes each headline with a DeBERTa-v3 tokenizer to max length 64, and builds a pairwise dataset. Feature engineering: extracts ~48 handcrafted style features per headline (length, word stats, punctuation, pronoun counts, sentiment/clickbait word counts, start-word indicators), standardized using train-set mean/std. Model architecture and training: a cross-encoder that concatenates headline A, a separator, and headline B into a joint sequence, encodes with DeBERTa-v3-base (embeddings and bottom 4 layers frozen), pools via CLS plus masked mean, concatenates with style features (A, B, A-B), and passes through an MLP head to a single logit; trained with BCE-with-logits and label smoothing, layer-wise learning rate decay, cosine schedule with warmup, gradient clipping, and EMA weights. Validation: evaluates EMA model accuracy on the dedicated val.csv split and writes predictions/probabilities for val and test.",
+        "has_artifacts": false
+      },
+      {
+        "rank": 19,
+        "node_id": "0227707e662d4bae",
+        "score": 0.731915,
+        "branch_id": 3,
+        "kind": "repair",
+        "method_summary": "Data preprocessing: reads train/val/test CSVs, cleans headlines (NFKC normalization, zero-width/control char removal, whitespace collapse), deduplicates by id, and builds antisymmetric swap augmentation (A/B swapped with flipped label). Feature engineering: per-headline numeric features (length, word count, digits, punctuation, casing, lexical diversity, question/you indicators) plus A_, B_, and D_ (difference) columns, with D_ features standardized per fold. Model architecture: shared XLM-RoBERTa joint cross-encoder over [CLS] A [SEP] B [SEP], pooling concat([CLS], mean), feeding a 2-layer MLP head with D_ features; logits made exactly antisymmetric via s=0.5*(g_AB - g_BA). Training: 5 stratified folds, AdamW with layer-wise LR decay, frozen bottom layers, label-smoothed cross-entropy, bf16 autocast, early stopping. Validation: dedicated val.csv, mean of fold checkpoint probabilities, accuracy metric.",
+        "has_artifacts": false
+      },
+      {
+        "rank": 20,
+        "node_id": "5a0aaf88c953491d",
+        "score": 0.714894,
+        "branch_id": 2,
+        "kind": "repair",
+        "method_summary": "Data preprocessing cleans headlines (HTML unescape, URL/tag removal, unicode normalization) and builds paired text. Feature engineering computes hand-crafted comparative numeric features (length, punctuation, sentiment, clickbait keywords) per headline plus diffs/ratios. Model architecture is a ModernBERT-base cross-encoder with shared weights scoring each headline, using an antisymmetric logit difference (s(A,B)-s(B,A)) with a CLS+mean-pooled head, trained via label-smoothed BCE with AdamW and warmup+cosine schedule. Validation uses a dedicated val.csv split, selecting the best epoch by accuracy and reporting final validation accuracy.",
+        "has_artifacts": false
+      }
+    ],
+    "ensemble": {
+      "available": false,
+      "primary_size": null,
+      "strategy": null,
+      "members": []
+    },
+    "final": {
+      "available": true,
+      "kind": "single",
+      "node_id": "f21f77ad71274e43",
+      "method": "single",
+      "metric": "accuracy",
+      "encoding": "label",
+      "reason": "no ensemble beat the single best solution on both validation halves (the ensembles tied with it on the task metric; no second measure for this encoding)",
+      "validation": {
+        "rows": 940,
+        "half_sizes": [
+          470,
+          470
+        ],
+        "single_full_score": 0.8212765957446808,
+        "single_half_scores": [
+          0.8127659574468085,
+          0.8297872340425532
+        ],
+        "members_considered": [
+          "f21f77ad71274e43",
+          "c11d64cb9d3a4c0e",
+          "6c46a0600ce0457b",
+          "d494fe7e69a1410a",
+          "da42f0b24aa34137",
+          "17130f3643f34082"
+        ],
+        "score": 0.8212765957446808
+      },
+      "members": [
+        {
+          "dir": "rank_01_f21f77ad71274e43",
+          "rank": 1,
+          "node_id": "f21f77ad71274e43",
+          "score": 0.821277,
+          "weight": 1.0
+        }
+      ],
+      "candidates": [
+        {
+          "method": "top2",
+          "weights": [
+            0.5,
+            0.5,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_scores": [
+            0.8127659574468085,
+            0.8297872340425532
+          ],
+          "full_score": 0.8212765957446808,
+          "accepted": false,
+          "half_verdicts": [
+            null,
+            null
+          ]
+        },
+        {
+          "method": "top3",
+          "weights": [
+            0.333333,
+            0.333333,
+            0.333333,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_scores": [
+            0.8170212765957446,
+            0.825531914893617
+          ],
+          "full_score": 0.8212765957446808,
+          "accepted": false,
+          "half_verdicts": [
+            "metric",
+            null
+          ]
+        },
+        {
+          "method": "top4",
+          "weights": [
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            0.0,
+            0.0
+          ],
+          "half_scores": [
+            0.8148936170212766,
+            0.823404255319149
+          ],
+          "full_score": 0.8191489361702128,
+          "accepted": false,
+          "half_verdicts": [
+            "metric",
+            null
+          ]
+        },
+        {
+          "method": "top6",
+          "weights": [
+            0.166667,
+            0.166667,
+            0.166667,
+            0.166667,
+            0.166667,
+            0.166667
+          ],
+          "half_scores": [
+            0.8127659574468085,
+            0.823404255319149
+          ],
+          "full_score": 0.8180851063829787,
+          "accepted": false,
+          "half_verdicts": [
+            null,
+            null
+          ]
+        },
+        {
+          "method": "greedy",
+          "weights": [
+            0.142857,
+            0.0,
+            0.142857,
+            0.142857,
+            0.142857,
+            0.428571
+          ],
+          "half_scores": [
+            0.8212765957446808,
+            0.8127659574468085
+          ],
+          "full_score": 0.8297872340425532,
+          "accepted": false,
+          "half_verdicts": [
+            "metric",
+            null
+          ]
+        }
+      ],
+      "metric_identification": {
+        "matched": 6,
+        "checked": 6,
+        "reason": "ok",
+        "per_metric": {
+          "accuracy": 6,
+          "balanced_accuracy": 6,
+          "f1_macro": 6,
+          "f1_weighted": 6,
+          "f1_binary": 6,
+          "precision_macro": 6,
+          "recall_macro": 6,
+          "mcc": 0,
+          "kappa": 0,
+          "kappa_linear": 0,
+          "kappa_quadratic": 0
+        }
+      }
+    },
+    "control": {
+      "controller": "adaptive",
+      "rules": {
+        "cost_cap": "enforce"
+      },
+      "admission_denials": 131944,
+      "censored_operations": 24,
+      "cost_cap": {
+        "limit": 20.0,
+        "warn_limit": 19.0,
+        "stop_on_warning": true,
+        "currency": "CNY",
+        "rate_to_cap_currency": 1.0,
+        "events": {},
+        "cost_curve": [
+          {
+            "nodes": 1,
+            "elapsed_secs": 358.7,
+            "cost": 0.887516,
+            "best_score": null
+          },
+          {
+            "nodes": 2,
+            "elapsed_secs": 584.4,
+            "cost": 1.175265,
+            "best_score": 0.714894
+          },
+          {
+            "nodes": 3,
+            "elapsed_secs": 586.1,
+            "cost": 1.184775,
+            "best_score": 0.781915
+          },
+          {
+            "nodes": 4,
+            "elapsed_secs": 616.3,
+            "cost": 1.194137,
+            "best_score": 0.781915
+          },
+          {
+            "nodes": 5,
+            "elapsed_secs": 825.2,
+            "cost": 1.385824,
+            "best_score": 0.781915
+          },
+          {
+            "nodes": 6,
+            "elapsed_secs": 829.2,
+            "cost": 1.397523,
+            "best_score": 0.781915
+          },
+          {
+            "nodes": 7,
+            "elapsed_secs": 889.6,
+            "cost": 1.527562,
+            "best_score": 0.781915
+          },
+          {
+            "nodes": 8,
+            "elapsed_secs": 1256.5,
+            "cost": 2.242635,
+            "best_score": 0.781915
+          },
+          {
+            "nodes": 9,
+            "elapsed_secs": 1320.1,
+            "cost": 2.385036,
+            "best_score": 0.789362
+          },
+          {
+            "nodes": 10,
+            "elapsed_secs": 1346.6,
+            "cost": 2.476114,
+            "best_score": 0.789362
+          },
+          {
+            "nodes": 11,
+            "elapsed_secs": 1367.7,
+            "cost": 2.502684,
+            "best_score": 0.789362
+          },
+          {
+            "nodes": 12,
+            "elapsed_secs": 1370.2,
+            "cost": 2.618337,
+            "best_score": 0.789362
+          },
+          {
+            "nodes": 13,
+            "elapsed_secs": 1400.6,
+            "cost": 2.671202,
+            "best_score": 0.789362
+          },
+          {
+            "nodes": 14,
+            "elapsed_secs": 1619.2,
+            "cost": 3.167295,
+            "best_score": 0.789362
+          },
+          {
+            "nodes": 15,
+            "elapsed_secs": 1790.0,
+            "cost": 3.263886,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 16,
+            "elapsed_secs": 1813.6,
+            "cost": 3.274662,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 17,
+            "elapsed_secs": 1845.8,
+            "cost": 3.35035,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 18,
+            "elapsed_secs": 1859.5,
+            "cost": 3.361827,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 19,
+            "elapsed_secs": 1915.0,
+            "cost": 3.614138,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 20,
+            "elapsed_secs": 1932.3,
+            "cost": 3.651311,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 21,
+            "elapsed_secs": 2159.4,
+            "cost": 3.982351,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 22,
+            "elapsed_secs": 2265.9,
+            "cost": 3.995686,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 23,
+            "elapsed_secs": 2474.9,
+            "cost": 4.121639,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 24,
+            "elapsed_secs": 2491.8,
+            "cost": 4.121639,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 25,
+            "elapsed_secs": 2516.6,
+            "cost": 4.121639,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 26,
+            "elapsed_secs": 2525.3,
+            "cost": 4.121639,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 27,
+            "elapsed_secs": 2545.3,
+            "cost": 4.121639,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 28,
+            "elapsed_secs": 2559.7,
+            "cost": 4.121639,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 29,
+            "elapsed_secs": 2559.8,
+            "cost": 4.121639,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 30,
+            "elapsed_secs": 2673.7,
+            "cost": 4.387597,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 31,
+            "elapsed_secs": 2724.4,
+            "cost": 4.506259,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 32,
+            "elapsed_secs": 2736.3,
+            "cost": 4.51641,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 33,
+            "elapsed_secs": 2862.8,
+            "cost": 4.930724,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 34,
+            "elapsed_secs": 3147.4,
+            "cost": 5.071487,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 35,
+            "elapsed_secs": 3182.8,
+            "cost": 5.082547,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 36,
+            "elapsed_secs": 3202.9,
+            "cost": 5.146431,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 37,
+            "elapsed_secs": 3218.6,
+            "cost": 5.242742,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 38,
+            "elapsed_secs": 3233.7,
+            "cost": 5.304929,
+            "best_score": 0.794681
+          },
+          {
+            "nodes": 39,
+            "elapsed_secs": 3282.4,
+            "cost": 5.43943,
+            "best_score": 0.801064
+          },
+          {
+            "nodes": 40,
+            "elapsed_secs": 3304.6,
+            "cost": 5.453917,
+            "best_score": 0.801064
+          },
+          {
+            "nodes": 41,
+            "elapsed_secs": 3332.8,
+            "cost": 5.624501,
+            "best_score": 0.801064
+          },
+          {
+            "nodes": 42,
+            "elapsed_secs": 3457.7,
+            "cost": 5.650595,
+            "best_score": 0.802128
+          },
+          {
+            "nodes": 43,
+            "elapsed_secs": 3489.5,
+            "cost": 5.715513,
+            "best_score": 0.802128
+          },
+          {
+            "nodes": 44,
+            "elapsed_secs": 3517.1,
+            "cost": 5.725556,
+            "best_score": 0.802128
+          },
+          {
+            "nodes": 45,
+            "elapsed_secs": 3665.0,
+            "cost": 5.863462,
+            "best_score": 0.802128
+          },
+          {
+            "nodes": 46,
+            "elapsed_secs": 3738.9,
+            "cost": 5.889186,
+            "best_score": 0.802128
+          },
+          {
+            "nodes": 47,
+            "elapsed_secs": 4059.3,
+            "cost": 6.107956,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 48,
+            "elapsed_secs": 4079.0,
+            "cost": 6.118883,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 49,
+            "elapsed_secs": 4164.8,
+            "cost": 6.342771,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 50,
+            "elapsed_secs": 4178.0,
+            "cost": 6.367421,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 51,
+            "elapsed_secs": 4437.5,
+            "cost": 6.724175,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 52,
+            "elapsed_secs": 4461.1,
+            "cost": 6.739487,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 53,
+            "elapsed_secs": 4614.8,
+            "cost": 6.815867,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 54,
+            "elapsed_secs": 4630.8,
+            "cost": 6.827611,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 55,
+            "elapsed_secs": 5010.4,
+            "cost": 6.961484,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 56,
+            "elapsed_secs": 5077.4,
+            "cost": 7.086815,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 57,
+            "elapsed_secs": 5102.7,
+            "cost": 7.102695,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 58,
+            "elapsed_secs": 5132.9,
+            "cost": 7.1123,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 59,
+            "elapsed_secs": 5223.7,
+            "cost": 7.596535,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 60,
+            "elapsed_secs": 5280.5,
+            "cost": 7.646039,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 61,
+            "elapsed_secs": 5301.6,
+            "cost": 7.819733,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 62,
+            "elapsed_secs": 5378.4,
+            "cost": 8.20441,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 63,
+            "elapsed_secs": 5519.7,
+            "cost": 8.688928,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 64,
+            "elapsed_secs": 5996.6,
+            "cost": 8.792536,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 65,
+            "elapsed_secs": 6132.6,
+            "cost": 8.919667,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 66,
+            "elapsed_secs": 6195.9,
+            "cost": 8.971635,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 67,
+            "elapsed_secs": 6598.3,
+            "cost": 9.168968,
+            "best_score": 0.805319
+          },
+          {
+            "nodes": 68,
+            "elapsed_secs": 6941.2,
+            "cost": 9.517837,
+            "best_score": 0.810638
+          },
+          {
+            "nodes": 69,
+            "elapsed_secs": 7000.9,
+            "cost": 9.598352,
+            "best_score": 0.810638
+          },
+          {
+            "nodes": 70,
+            "elapsed_secs": 7006.9,
+            "cost": 9.614887,
+            "best_score": 0.810638
+          },
+          {
+            "nodes": 71,
+            "elapsed_secs": 7023.8,
+            "cost": 9.656783,
+            "best_score": 0.810638
+          },
+          {
+            "nodes": 73,
+            "elapsed_secs": 7164.1,
+            "cost": 9.756379,
+            "best_score": 0.810638
+          },
+          {
+            "nodes": 73,
+            "elapsed_secs": 7164.1,
+            "cost": 9.756379,
+            "best_score": 0.810638
+          },
+          {
+            "nodes": 74,
+            "elapsed_secs": 7198.5,
+            "cost": 9.824926,
+            "best_score": 0.810638
+          },
+          {
+            "nodes": 75,
+            "elapsed_secs": 7319.5,
+            "cost": 9.938057,
+            "best_score": 0.810638
+          },
+          {
+            "nodes": 76,
+            "elapsed_secs": 7509.0,
+            "cost": 10.018842,
+            "best_score": 0.810638
+          },
+          {
+            "nodes": 77,
+            "elapsed_secs": 7930.2,
+            "cost": 10.404766,
+            "best_score": 0.810638
+          },
+          {
+            "nodes": 78,
+            "elapsed_secs": 7936.5,
+            "cost": 10.418848,
+            "best_score": 0.810638
+          },
+          {
+            "nodes": 79,
+            "elapsed_secs": 8101.1,
+            "cost": 10.466971,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 80,
+            "elapsed_secs": 8191.6,
+            "cost": 10.54726,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 81,
+            "elapsed_secs": 8706.5,
+            "cost": 10.784208,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 82,
+            "elapsed_secs": 8765.0,
+            "cost": 10.841598,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 83,
+            "elapsed_secs": 8788.3,
+            "cost": 10.901632,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 84,
+            "elapsed_secs": 8795.2,
+            "cost": 10.91588,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 85,
+            "elapsed_secs": 9015.8,
+            "cost": 11.285312,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 86,
+            "elapsed_secs": 9150.4,
+            "cost": 11.620186,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 87,
+            "elapsed_secs": 9364.8,
+            "cost": 11.652158,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 88,
+            "elapsed_secs": 9438.0,
+            "cost": 11.666774,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 89,
+            "elapsed_secs": 9804.9,
+            "cost": 11.820425,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 90,
+            "elapsed_secs": 9950.8,
+            "cost": 11.839949,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 91,
+            "elapsed_secs": 9964.4,
+            "cost": 11.839949,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 92,
+            "elapsed_secs": 10162.9,
+            "cost": 11.958843,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 93,
+            "elapsed_secs": 10370.9,
+            "cost": 12.069341,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 94,
+            "elapsed_secs": 10460.2,
+            "cost": 12.198345,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 95,
+            "elapsed_secs": 10540.7,
+            "cost": 12.374437,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 96,
+            "elapsed_secs": 10623.8,
+            "cost": 12.554405,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 97,
+            "elapsed_secs": 10779.6,
+            "cost": 12.70857,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 98,
+            "elapsed_secs": 10953.3,
+            "cost": 12.837966,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 99,
+            "elapsed_secs": 11059.1,
+            "cost": 13.064323,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 100,
+            "elapsed_secs": 11403.1,
+            "cost": 13.223866,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 101,
+            "elapsed_secs": 11596.5,
+            "cost": 13.44389,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 102,
+            "elapsed_secs": 11981.5,
+            "cost": 13.481011,
+            "best_score": 0.814894
+          },
+          {
+            "nodes": 103,
+            "elapsed_secs": 12188.3,
+            "cost": 13.509703,
+            "best_score": 0.819149
+          },
+          {
+            "nodes": 104,
+            "elapsed_secs": 12286.7,
+            "cost": 13.56301,
+            "best_score": 0.819149
+          },
+          {
+            "nodes": 105,
+            "elapsed_secs": 12321.0,
+            "cost": 13.638311,
+            "best_score": 0.819149
+          },
+          {
+            "nodes": 106,
+            "elapsed_secs": 12803.4,
+            "cost": 13.905905,
+            "best_score": 0.819149
+          },
+          {
+            "nodes": 107,
+            "elapsed_secs": 12888.0,
+            "cost": 13.93954,
+            "best_score": 0.819149
+          },
+          {
+            "nodes": 108,
+            "elapsed_secs": 13143.2,
+            "cost": 13.93954,
+            "best_score": 0.819149
+          },
+          {
+            "nodes": 109,
+            "elapsed_secs": 13853.2,
+            "cost": 14.085919,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 110,
+            "elapsed_secs": 14030.9,
+            "cost": 14.198322,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 111,
+            "elapsed_secs": 14441.0,
+            "cost": 14.247402,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 112,
+            "elapsed_secs": 14465.1,
+            "cost": 14.284974,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 113,
+            "elapsed_secs": 14810.4,
+            "cost": 14.585899,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 114,
+            "elapsed_secs": 14831.0,
+            "cost": 14.585899,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 115,
+            "elapsed_secs": 15004.6,
+            "cost": 14.677711,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 116,
+            "elapsed_secs": 15387.5,
+            "cost": 14.820673,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 117,
+            "elapsed_secs": 15598.6,
+            "cost": 14.952466,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 119,
+            "elapsed_secs": 15970.3,
+            "cost": 15.148639,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 119,
+            "elapsed_secs": 15970.4,
+            "cost": 15.148639,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 120,
+            "elapsed_secs": 15998.6,
+            "cost": 15.212067,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 121,
+            "elapsed_secs": 16023.1,
+            "cost": 15.222836,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 122,
+            "elapsed_secs": 17019.5,
+            "cost": 15.909625,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 123,
+            "elapsed_secs": 17506.5,
+            "cost": 16.082039,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 124,
+            "elapsed_secs": 17513.7,
+            "cost": 16.098318,
+            "best_score": 0.821277
+          },
+          {
+            "nodes": 125,
+            "elapsed_secs": 17617.2,
+            "cost": 16.114757,
+            "best_score": 0.821277
+          }
+        ]
+      }
+    },
+    "diagnostics": {
+      "throughput": {
+        "nodes": 125,
+        "nodes_per_hour": 25.55,
+        "mean_step_seconds": 526.0,
+        "median_step_seconds": 406.0,
+        "median_script_seconds": 301.2,
+        "slot_utilization": 0.933
+      },
+      "selection_modes": {
+        "initial": 3,
+        "adaptive": 150
+      },
+      "selection_modes_after_switch_start": {},
+      "chain_share": 0.0,
+      "chains_left_for_elite": 0,
+      "chains_left_for_synthesis": 0,
+      "dispatch_reasons": {
+        "root_has_capacity": 3,
+        "recover an unrecovered root branch with a diagnosed failure": 1,
+        "continue a verified checkpoint without regenerating code": 19,
+        "test a different root approach": 2,
+        "wait_for_pending": 2748,
+        "change the parent's method; compare with unchanged-code continuation": 26,
+        "recover an untested branch with a diagnosed failure": 44,
+        "combine distinct successful branches on a global plateau": 2,
+        "test a revised hypothesis using the branch trajectory": 52,
+        "fallback_to_refine": 1,
+        "try a method from another branch": 3,
+        "no_deliverable_action": 1
+      },
+      "operators": {
+        "draft": 3,
+        "refine": 23,
+        "repair": 31,
+        "retrospect": 44,
+        "borrow": 3,
+        "synthesis": 2,
+        "promote": 19
+      },
+      "not_triggered": {
+        "elite_pick": "0 steps started after the exploit phase began (progress >= 0.5); none drew elite_pick"
+      },
+      "synthesis_checks": {},
+      "attempts_since_branch_best": {
+        "1": 4,
+        "2": 1,
+        "3": 0,
+        "4": null,
+        "5": 7,
+        "6": 3
+      },
+      "effective_branches": {
+        "window": 10,
+        "series": [
+          1.0,
+          1.0,
+          1.89,
+          2.0,
+          1.96,
+          2.749,
+          2.73,
+          2.951,
+          2.889,
+          2.8,
+          2.586,
+          2.23,
+          2.23,
+          2.23,
+          2.23,
+          1.895,
+          1.895,
+          1.384,
+          1.649,
+          1.649,
+          1.649,
+          1.649,
+          1.649,
+          2.23,
+          1.895,
+          1.895,
+          2.561,
+          2.971,
+          2.561,
+          2.971,
+          3.389,
+          3.596,
+          3.596,
+          3.596,
+          3.596,
+          3.596,
+          3.216,
+          2.971,
+          2.971,
+          2.561,
+          1.895,
+          1.649,
+          1.649,
+          1.649,
+          1.649,
+          1.649,
+          2.23,
+          2.23,
+          2.23,
+          2.586,
+          2.586,
+          2.23,
+          2.23,
+          1.649,
+          1.842,
+          1.842,
+          1.649,
+          1.842,
+          1.96,
+          1.96,
+          2.0,
+          1.96,
+          1.842,
+          1.649,
+          1.842,
+          1.649,
+          1.384,
+          1.384,
+          1.649,
+          1.842,
+          1.96,
+          1.96,
+          2.0,
+          1.96,
+          1.96,
+          1.96,
+          1.842,
+          1.842,
+          1.96,
+          2.0,
+          2.569,
+          2.569,
+          2.569,
+          2.569,
+          2.569,
+          2.569,
+          2.569,
+          2.569,
+          2.455,
+          2.23,
+          1.649,
+          1.649,
+          2.23,
+          2.23,
+          2.23,
+          2.455,
+          2.455,
+          2.455,
+          2.455,
+          2.455,
+          2.569,
+          2.569,
+          2.0,
+          2.0,
+          1.96,
+          1.96,
+          2.0,
+          2.0,
+          1.96,
+          1.842,
+          1.842,
+          1.842,
+          2.455,
+          2.455,
+          2.8,
+          2.8,
+          2.8,
+          2.8,
+          2.971,
+          2.971,
+          3.72,
+          3.596,
+          3.389,
+          3.389,
+          2.971
+        ],
+        "mean_first_half": 2.262,
+        "mean_second_half": 2.283
+      },
+      "smoke_runs": {
+        "failed": 21,
+        "passed": 81,
+        "none": 19
+      },
+      "validation_files": {
+        "ok": 81
+      },
+      "explore_weight_now": 1.0
+    },
+    "failures": {
+      "failed_nodes": 44,
+      "by_reason": {
+        "reported_error": 34,
+        "runtime_error": 6,
+        "review_unresolved": 4
+      },
+      "all_reasons": {
+        "reported_error": 34,
+        "runtime_error": 39,
+        "no_score": 32,
+        "no_predictions": 32,
+        "review_unresolved": 4,
+        "timeout": 1
+      },
+      "examples": {
+        "reported_error": {
+          "node_id": "032f143bafba4baa",
+          "summary": "The smoke run failed with a ZeroDivisionError in make_pair_features at the ratio computation (va + 1.0) / (vb + 1.0). This occurs because some feature value vb equals -1.0, making the denominator zero; the sentiment feature (pos_words - neg_words) can be -1, triggering the crash. The full run was sk",
+          "all_reasons": [
+            "reported_error",
+            "runtime_error",
+            "no_score",
+            "no_predictions"
+          ]
+        },
+        "runtime_error": {
+          "node_id": "8fe44a7ee35e494f",
+          "summary": "The run completed successfully, resuming from a checkpoint after epoch 3 and reporting a final validation accuracy of 0.7755 (VALIDATION_SCORE: 0.775532). The training data had 8301 rows (4175 positive, 4126 negative) augmented to 16602 via swap augmentation, with 940 validation and 3232 test rows. ",
+          "all_reasons": [
+            "runtime_error"
+          ]
+        },
+        "review_unresolved": {
+          "node_id": "609cfea5027e4a09",
+          "summary": "review call failed: structured output failed for role reviewer: a revise verdict requires complete patch blocks with unique matching SEARCH lines",
+          "all_reasons": [
+            "review_unresolved"
+          ]
+        }
+      }
+    },
+    "resources": {
+      "llm": {
+        "calls": 501,
+        "failed_calls": 46,
+        "prompt_tokens": 7117497,
+        "completion_tokens": 2249315,
+        "reasoning_tokens": 1317771,
+        "cost": 16.114757,
+        "unknown_usage": 26,
+        "currency": "CNY",
+        "by_agent": {
+          "desc_cleaner": {
+            "calls": 1,
+            "failed_calls": 0,
+            "prompt_tokens": 406,
+            "completion_tokens": 277,
+            "reasoning_tokens": 0,
+            "cost": 0.001514,
+            "unknown_usage": 0
+          },
+          "draft_writer.data_prep": {
+            "calls": 4,
+            "failed_calls": 0,
+            "prompt_tokens": 28685,
+            "completion_tokens": 48391,
+            "reasoning_tokens": 34437,
+            "cost": 0.222249,
+            "unknown_usage": 0
+          },
+          "draft_writer.model_def": {
+            "calls": 6,
+            "failed_calls": 2,
+            "prompt_tokens": 42744,
+            "completion_tokens": 49198,
+            "reasoning_tokens": 40188,
+            "cost": 0.239536,
+            "unknown_usage": 2
+          },
+          "draft_writer.train_eval": {
+            "calls": 4,
+            "failed_calls": 0,
+            "prompt_tokens": 52010,
+            "completion_tokens": 110570,
+            "reasoning_tokens": 91414,
+            "cost": 0.49429,
+            "unknown_usage": 0
+          },
+          "draft_integrator": {
+            "calls": 5,
+            "failed_calls": 1,
+            "prompt_tokens": 70518,
+            "completion_tokens": 66751,
+            "reasoning_tokens": 27923,
+            "cost": 0.337522,
+            "unknown_usage": 1
+          },
+          "reviewer": {
+            "calls": 83,
+            "failed_calls": 19,
+            "prompt_tokens": 1044394,
+            "completion_tokens": 436558,
+            "reasoning_tokens": 395664,
+            "cost": 2.790626,
+            "unknown_usage": 1
+          },
+          "result_reader": {
+            "calls": 120,
+            "failed_calls": 10,
+            "prompt_tokens": 1306045,
+            "completion_tokens": 32212,
+            "reasoning_tokens": 0,
+            "cost": 1.434893,
+            "unknown_usage": 10
+          },
+          "repair_coder": {
+            "calls": 44,
+            "failed_calls": 1,
+            "prompt_tokens": 699550,
+            "completion_tokens": 24364,
+            "reasoning_tokens": 0,
+            "cost": 0.797006,
+            "unknown_usage": 1
+          },
+          "planner.structured": {
+            "calls": 86,
+            "failed_calls": 8,
+            "prompt_tokens": 1478202,
+            "completion_tokens": 452548,
+            "reasoning_tokens": 393090,
+            "cost": 3.288394,
+            "unknown_usage": 6
+          },
+          "patch_coder": {
+            "calls": 127,
+            "failed_calls": 3,
+            "prompt_tokens": 2064266,
+            "completion_tokens": 488556,
+            "reasoning_tokens": 0,
+            "cost": 4.01849,
+            "unknown_usage": 3
+          },
+          "script_coder": {
+            "calls": 21,
+            "failed_calls": 2,
+            "prompt_tokens": 330677,
+            "completion_tokens": 539890,
+            "reasoning_tokens": 335055,
+            "cost": 2.490237,
+            "unknown_usage": 2
+          }
+        },
+        "by_model": {
+          "deepseek-v4.1-flash": {
+            "calls": 501,
+            "failed_calls": 46,
+            "prompt_tokens": 7117497,
+            "completion_tokens": 2249315,
+            "reasoning_tokens": 1317771,
+            "cost": 16.114757,
+            "unknown_usage": 26
+          }
+        }
+      },
+      "embedding": {
+        "calls": 152,
+        "tokens": 94015,
+        "cost": 0.0,
+        "currency": "CNY"
+      },
+      "exec": {
+        "num_runs": 121,
+        "num_timeouts": 1,
+        "total_script_seconds": 51065.5
+      }
+    }
+  },
+  "collection": {
+    "valid_solution": true,
+    "partial": false,
+    "issues": [],
+    "final_choice": "final",
+    "selected_result": {
+      "source": "final",
+      "kind": "single",
+      "method": "single",
+      "metric": "accuracy",
+      "validation_score": 0.8212765957446808,
+      "node_ids": [
+        "f21f77ad71274e43"
+      ],
+      "reason": "no ensemble beat the single best solution on both validation halves (the ensembles tied with it on the task metric; no second measure for this encoding)",
+      "members_with_artifacts": 1,
+      "member_count": 1
+    },
+    "saved_model_artifacts_present": true,
+    "solution_mode": "full_member_scripts_plus_combine",
+    "inference_only_verified": false,
+    "full_script_replay_verified": false,
+    "combination_replay_verified": false,
+    "core_returncode": 0,
+    "execution_kind": "real_core",
+    "files_sha256": {
+      "predictions.csv": "555e0840725ee25874aecfd2e70104a90ad168e191e5f27cfaddb10bb7f00a00",
+      "core_report/run_summary.md": "a713c549fdebd9f9af7e9a6bb35af95f9a7b024b3acf87fa0e60e5dc3d0d14a6",
+      "core_report/run_summary.json": "717bb25f40faa264ef3aff5a299ece13dd7efb771a7b33fa137117e511de872d",
+      "core_logs/operations.sqlite": "1f14ec4ab9d6031c07afc2957f2cd549d41bd19261544ba08efaf83aebd8c56d",
+      "core_logs/llm_calls.jsonl": "c52f846d0d3eddeb1fd0325478b93ab52a0328ea006eac83719a621398c4c830",
+      "core_logs/accounting.json": "d31bf44148b714d41f6117249b587af96a9e3afe833c9ebddc73a5bc2aa036ef",
+      "core_logs/superagent.log": "43c729b7c364e9ca0357b9df9eaed9cbdfbe816d197b6b1db133c738be58045b",
+      "core_logs/config_used.yaml": "e77c4a34742d916497e2e8cb7a66248151a241f8876f8201e2d205a8fafe9ffa",
+      "core_logs/search_tree.json": "b794d339871d6d732c26d588d993526c995482f6b3432e5c1855102dc6ebe4fd",
+      "core_logs/embedding_calls.jsonl": "fbd4a6fb16d257eb1a7d1614ef11b542984c7975c2b70540153ccc951fe5855a",
+      "core_logs/api_usage.json": "6a502cea591c5087020e995c6907252f3842f83cb4a3fb7762e26e01f3586b1b",
+      "core_logs/task_description_clean.md": "6ae8d74cccf98a498ae4a2ee14fd9ec4a1f7f9a698cafd282f715502051f35b5",
+      "core_logs/control.jsonl": "86284722c7132539a3a3552c0698b2b64c79f7ded0e36b98a2ec453a67542e4c",
+      "core_logs/decisions.jsonl": "a34818abd4ca7bd0710c26533d30450abc24f5f10168459d136f8c18c2a1a1ee",
+      "final/source.json": "ffed69eb15cc48af9460dbcf4d6b2992641887f73f0f7de6f73021baa771e517",
+      "final/predictions.csv": "555e0840725ee25874aecfd2e70104a90ad168e191e5f27cfaddb10bb7f00a00",
+      "final/combine.py": "911ac325fd76d56ab923ec2588d3a7f453568437e55e73edddcbe0b1849e3d18",
+      "best/test_probabilities.csv": "1272ad04969016d9cc75843a0a7578b083415b7cb18f617a0b63ee68adf02c1f",
+      "best/solution.py": "d5497e29cc8ea46b75aa99bc0dc1ce70741ef861b4a8e968e318b21633bf16a4",
+      "best/val_probabilities.csv": "654b261582f10543b8d28970dd5953bb5bc96504ddf2d53bd0843cfc42667582",
+      "best/val_labels.csv": "7b4ad3f8499808348cdec983105cb32378fed38248ef5194bc9c41c6702888eb",
+      "best/predictions.csv": "555e0840725ee25874aecfd2e70104a90ad168e191e5f27cfaddb10bb7f00a00",
+      "best/score.json": "6b46bfb82fbc171a26d967d4728b83bf1dd429612e6a527bbe8de2bcc24b6e6f",
+      "best/val_predictions.csv": "8a528aa4afb946c72aaff3e65f972bf0abd2a2c9cdd0db6f6cb9cc828eb34d3e",
+      "final/members/rank_01_f21f77ad71274e43/test_probabilities.csv": "1272ad04969016d9cc75843a0a7578b083415b7cb18f617a0b63ee68adf02c1f",
+      "final/members/rank_01_f21f77ad71274e43/solution.py": "d5497e29cc8ea46b75aa99bc0dc1ce70741ef861b4a8e968e318b21633bf16a4",
+      "final/members/rank_01_f21f77ad71274e43/val_probabilities.csv": "654b261582f10543b8d28970dd5953bb5bc96504ddf2d53bd0843cfc42667582",
+      "final/members/rank_01_f21f77ad71274e43/val_labels.csv": "7b4ad3f8499808348cdec983105cb32378fed38248ef5194bc9c41c6702888eb",
+      "final/members/rank_01_f21f77ad71274e43/predictions.csv": "555e0840725ee25874aecfd2e70104a90ad168e191e5f27cfaddb10bb7f00a00",
+      "final/members/rank_01_f21f77ad71274e43/score.json": "ab04d3d0e1b95fc07df6109d9ccca8574697eec1e0563b249c372d863efcaf72",
+      "final/members/rank_01_f21f77ad71274e43/val_predictions.csv": "8a528aa4afb946c72aaff3e65f972bf0abd2a2c9cdd0db6f6cb9cc828eb34d3e",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/weights_3.pt": "23b24be323273df1b57dab5bcbfca72802a112d06fd1b35ba7d71c8df70b3773",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/weights_4.pt": "f8d66d55fe9f802f93b4c1a30b6cc51303eeea1851206cc0f892e478a7e0c313",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/spm.model": "c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/special_tokens_map.json": "9463f61e1b109a8eb4688b829260d7c6b1e6dff04c98ff7269bb89e2b92369b9",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/added_tokens.json": "dc046d04c9b0ada7ae6f1dc89c465801799acdf0c9a6aab8c15a1b2d5ca4e91f",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/weights_2.pt": "4e73aed2fa1900fcb1805258d77afcb42eacb07505d1eb65fab0efc5847352b2",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/model_config.json": "2aaa7ed1c0e8a286fdf4d0bcf3a48b61e76db2fdb56e63bfa77955cb1f203ab1",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/inference.json": "50b8bdbe180e81d2e331dc616bb95047367e98c934a40f3fe831335649394642",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/weights_0.pt": "fc4826168b5d2da43f84fd2d14b5a771331ef053f00f551d16ecd69de194de93",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/tokenizer.json": "8afa17402be56c1803d9e81467c1ef923559b8e60419fca07cbdb3a3c857e222",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/weights_1.pt": "25bda963bad77f8ecdac5b9256e5094f1a6cb4fb0f64de74dd3cc810fbf7d5e8",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/tokenizer_config.json": "e6c4c771911c211618a2d46488dc7e9e499f051773cd4ff4faeca6fe55fdf569",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/backbone_config_2/config.json": "440f9fa5095d2519298d543bb143d052e435e48cd886991488ccd6df425475e9",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/backbone_config_1/config.json": "440f9fa5095d2519298d543bb143d052e435e48cd886991488ccd6df425475e9",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/backbone_config_0/config.json": "440f9fa5095d2519298d543bb143d052e435e48cd886991488ccd6df425475e9",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/backbone_config_3/config.json": "440f9fa5095d2519298d543bb143d052e435e48cd886991488ccd6df425475e9",
+      "final/members/rank_01_f21f77ad71274e43/artifacts/backbone_config_4/config.json": "440f9fa5095d2519298d543bb143d052e435e48cd886991488ccd6df425475e9",
+      "best/artifacts/weights_3.pt": "23b24be323273df1b57dab5bcbfca72802a112d06fd1b35ba7d71c8df70b3773",
+      "best/artifacts/weights_4.pt": "f8d66d55fe9f802f93b4c1a30b6cc51303eeea1851206cc0f892e478a7e0c313",
+      "best/artifacts/spm.model": "c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd",
+      "best/artifacts/special_tokens_map.json": "9463f61e1b109a8eb4688b829260d7c6b1e6dff04c98ff7269bb89e2b92369b9",
+      "best/artifacts/added_tokens.json": "dc046d04c9b0ada7ae6f1dc89c465801799acdf0c9a6aab8c15a1b2d5ca4e91f",
+      "best/artifacts/weights_2.pt": "4e73aed2fa1900fcb1805258d77afcb42eacb07505d1eb65fab0efc5847352b2",
+      "best/artifacts/model_config.json": "2aaa7ed1c0e8a286fdf4d0bcf3a48b61e76db2fdb56e63bfa77955cb1f203ab1",
+      "best/artifacts/inference.json": "50b8bdbe180e81d2e331dc616bb95047367e98c934a40f3fe831335649394642",
+      "best/artifacts/weights_0.pt": "fc4826168b5d2da43f84fd2d14b5a771331ef053f00f551d16ecd69de194de93",
+      "best/artifacts/tokenizer.json": "8afa17402be56c1803d9e81467c1ef923559b8e60419fca07cbdb3a3c857e222",
+      "best/artifacts/weights_1.pt": "25bda963bad77f8ecdac5b9256e5094f1a6cb4fb0f64de74dd3cc810fbf7d5e8",
+      "best/artifacts/tokenizer_config.json": "e6c4c771911c211618a2d46488dc7e9e499f051773cd4ff4faeca6fe55fdf569",
+      "best/artifacts/backbone_config_2/config.json": "440f9fa5095d2519298d543bb143d052e435e48cd886991488ccd6df425475e9",
+      "best/artifacts/backbone_config_1/config.json": "440f9fa5095d2519298d543bb143d052e435e48cd886991488ccd6df425475e9",
+      "best/artifacts/backbone_config_0/config.json": "440f9fa5095d2519298d543bb143d052e435e48cd886991488ccd6df425475e9",
+      "best/artifacts/backbone_config_3/config.json": "440f9fa5095d2519298d543bb143d052e435e48cd886991488ccd6df425475e9",
+      "best/artifacts/backbone_config_4/config.json": "440f9fa5095d2519298d543bb143d052e435e48cd886991488ccd6df425475e9"
+    }
+  },
+  "consistency": {
+    "status": "consistent",
+    "checked_fields": [
+      "/best/node_id",
+      "/best/score",
+      "/final/available",
+      "/final/kind",
+      "/final/method",
+      "/final/metric",
+      "/final/validation/score",
+      "/final/members"
+    ],
+    "conflicts": [],
+    "note": "仅表示已检查字段与状态一致，不是全文事实核验。"
+  },
+  "evaluation": {
+    "status": "evaluated",
+    "test_accuracy": 0.7753712871287128,
+    "correct": 2506,
+    "selected_before_scoring": true,
+    "final_choice": "final",
+    "predictions_sha256": "555e0840725ee25874aecfd2e70104a90ad168e191e5f27cfaddb10bb7f00a00",
+    "task_manifest_sha256": "775e51d2a8531b7f8fd2d6dfc9a8611903e57e7b3c53038f15782b46de74ac78",
+    "collection_sha256": "80634d3dad36ff997a441e190541606cbbe6a1ad23ea8dbc3379c85adade277e",
+    "execution_kind": "real_core",
+    "rows": 3232
+  },
+  "provenance": {
+    "task_manifest_sha256": "775e51d2a8531b7f8fd2d6dfc9a8611903e57e7b3c53038f15782b46de74ac78",
+    "launch_sha256": "b64591e0713c8695828b77f9c02ff699608a19ec3f9bf745379e91d01aa3e290",
+    "runtime_sha256": "d63e09e027b1f644fc74f5c033dbd3278ac92f7598c4348b3f76d7db3c8bb4a1",
+    "runtime_snapshot": {
+      "adapter": {
+        "version": "0.3.1",
+        "source_sha256": "0a3e84c43dd7816988b06a8882c08c9c7109b8d00d6d1b903079f0d0379dd831",
+        "source_hash_definition": "SHA-256 of sorted relative paths and file SHA-256 values: superagent_adapter/**/*.py and pyproject.toml when present"
+      },
+      "core": {
+        "source": "real_core",
+        "status": "found",
+        "origin": "/home/zhangyuming/course_project/Super_agent_core/core/superagent",
+        "run_origin": "/home/zhangyuming/course_project/Super_agent_core/core/superagent/run.py",
+        "message": "Static source entry found; imports and dependencies are not validated.",
+        "run_sha256": "bec73a6780c7dceb1ec858c3c142fdea558004b6e1f27b096e8eec7af7489e06",
+        "source_sha256": "de077b2d6c469008249d3ab5b3c5d4657e41314db89f41c0be1602c34e12e235",
+        "version": null,
+        "source_hash_definition": "SHA-256 of sorted relative paths and file SHA-256 values: superagent/**/*.py, superagent/**/*.yaml, superagent/**/*.yml"
+      },
+      "python": {
+        "executable": "/home/zhangyuming/course_project/MLEvolve/env_superagent/bin/python",
+        "version": "3.12.14",
+        "platform": "Linux-5.15.0-139-generic-x86_64-with-glibc2.31"
+      },
+      "distributions": {
+        "numpy": "1.26.4",
+        "superagent": null
+      },
+      "config_sha256": "1c4f6f80b68f258997477d60796d29c9a379addffa61cf5da3d5959a9aa35ebf",
+      "model": null,
+      "limitations": [
+        "Static source discovery does not validate imports or dependencies.",
+        "This snapshot is not a complete environment lock."
+      ],
+      "captured_at": "2026-12-02T03:44:46.785043+00:00",
+      "phase": "before_core_launch"
+    },
+    "execution_kind": "real_core",
+    "formal_evaluation_eligible": false
+  }
+}

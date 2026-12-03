@@ -1,0 +1,67 @@
+{
+  "known_cost": 16.114757,
+  "unknown_or_inflight": 26,
+  "risk_reserve": 3.758124,
+  "unfinished_operations": [
+    [
+      "34805bc50d074e61",
+      "suspended",
+      1796192697.28716
+    ],
+    [
+      "606064480bf6467b",
+      "suspended",
+      1796200317.0498016
+    ],
+    [
+      "4eff5049eab24aae",
+      "suspended",
+      1796200319.1678808
+    ],
+    [
+      "e7c9c93f64164215",
+      "suspended",
+      1796200320.2147589
+    ],
+    [
+      "6a7fd3f37caa4891",
+      "suspended",
+      1796200322.4197986
+    ],
+    [
+      "bdf75b910f0e48bb",
+      "suspended",
+      1796200325.8016753
+    ],
+    [
+      "32c42b6bc9fd4ae8",
+      "suspended",
+      1796200329.2647247
+    ],
+    [
+      "ed99475c7a414591",
+      "suspended",
+      1796200331.220466
+    ],
+    [
+      "d85b949bddb24756",
+      "suspended",
+      1796200334.5799608
+    ],
+    [
+      "a3d7f0d5f0984e19",
+      "suspended",
+      1796200337.9146101
+    ],
+    [
+      "959b1a56c9da4d21",
+      "suspended",
+      1796200342.3218298
+    ]
+  ],
+  "assigned_gpu_seconds": 52931.986,
+  "unassigned_gpu_seconds": 17570.154,
+  "unfinished_nodes": [],
+  "unfinished_steps": [],
+  "active_leases": []
+}

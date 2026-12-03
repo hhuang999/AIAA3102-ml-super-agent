@@ -1,0 +1,123 @@
+{
+  "project": "SuperAgent",
+  "task": "front",
+  "currency": "CNY",
+  "price_tier": "off_peak",
+  "input_tokens": 1251,
+  "output_tokens": 143,
+  "cache_tokens": 0,
+  "total_tokens": 1394,
+  "output_details": {
+    "reasoning_tokens": 0
+  },
+  "calls": 1,
+  "calls_missing_usage": 0,
+  "cost_rmb": {
+    "input": "0.00125100",
+    "output": "0.00057200",
+    "cache": "0.00000000",
+    "total": "0.00182300"
+  },
+  "price_rmb_per_million": {
+    "model": "deepseek-flash",
+    "label": "DeepSeek-V4.1-Flash",
+    "input": "1",
+    "cache": "0.02",
+    "output": "4",
+    "tier": "off_peak",
+    "currency": "CNY",
+    "unit": "RMB per 1,000,000 tokens",
+    "source": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing"
+  },
+  "unpriced_model": false,
+  "by_model": {
+    "deepseek-v4.1-flash": {
+      "calls": 1,
+      "input_tokens": 1251,
+      "output_tokens": 143,
+      "cache_tokens": 0
+    }
+  },
+  "by_part": [
+    {
+      "name": "course_spec_writer",
+      "label": "course_spec_writer",
+      "calls": 1,
+      "input_tokens": 1251,
+      "output_tokens": 143,
+      "cache_tokens": 0,
+      "reasoning_tokens": 0,
+      "total_tokens": 1394,
+      "share": 1.0,
+      "cost_rmb": {
+        "input": "0.00125100",
+        "output": "0.00057200",
+        "cache": "0.00000000",
+        "total": "0.00182300"
+      }
+    }
+  ],
+  "by_interval": [
+    {
+      "index": 0,
+      "label": "第1小时 · 0–1h · 12-02 11:44起",
+      "start": "2026-12-02T11:44:44+08:00",
+      "calls": 1,
+      "input_tokens": 1251,
+      "output_tokens": 143,
+      "cache_tokens": 0,
+      "total_tokens": 1394,
+      "cost_rmb": "0.00182300",
+      "top_part": "course_spec_writer",
+      "top_part_label": "course_spec_writer",
+      "top_part_tokens": 1394
+    }
+  ],
+  "top_part": {
+    "name": "course_spec_writer",
+    "label": "course_spec_writer",
+    "calls": 1,
+    "input_tokens": 1251,
+    "output_tokens": 143,
+    "cache_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 1394,
+    "share": 1.0,
+    "cost_rmb": {
+      "input": "0.00125100",
+      "output": "0.00057200",
+      "cache": "0.00000000",
+      "total": "0.00182300"
+    }
+  },
+  "top_interval": {
+    "index": 0,
+    "label": "第1小时 · 0–1h · 12-02 11:44起",
+    "start": "2026-12-02T11:44:44+08:00",
+    "calls": 1,
+    "input_tokens": 1251,
+    "output_tokens": 143,
+    "cache_tokens": 0,
+    "total_tokens": 1394,
+    "cost_rmb": "0.00182300",
+    "top_part": "course_spec_writer",
+    "top_part_label": "course_spec_writer",
+    "top_part_tokens": 1394
+  },
+  "history": [
+    {
+      "ts": "2026-12-02T11:44:44+08:00",
+      "part": "course_spec_writer",
+      "kind": "course_spec_writer",
+      "model": "deepseek-v4.1-flash",
+      "input_tokens": 1251,
+      "output_tokens": 143,
+      "cache_tokens": 0,
+      "reasoning_tokens": 0,
+      "missing": false
+    }
+  ],
+  "cache_hit_rate": 0.0,
+  "updated_at": "2026-12-02 11:44:46 CST",
+  "note": "input excludes cache hits. output includes reasoning tokens. Intervals are one hour, counted from the first call of this task. Amounts are RMB at DeepSeek off-peak prices, the same card MLEvolve uses."
+}

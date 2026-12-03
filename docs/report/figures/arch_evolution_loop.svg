@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="594" viewBox="0 0 1040 594">
+
+  <defs>
+    <filter id="sh" x="-3%" y="-4%" width="106%" height="112%">
+      <feDropShadow dx="0" dy="1.8" stdDeviation="2.5" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arrNavy" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto">
+      <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#003366"/>
+    </marker>
+    <marker id="arrSlate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto">
+      <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#334155"/>
+    </marker>
+    <marker id="arrTeal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto">
+      <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#0F6B6B"/>
+    </marker>
+    <marker id="arrGold" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto">
+      <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#9A6700"/>
+    </marker>
+    <marker id="arrRed" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto">
+      <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#9B2C2C"/>
+    </marker>
+    <style>
+      text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+      .mono { font-family: "Courier New", Menlo, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1040" height="594" fill="#FFFFFF"/>
+  <rect x="42" y="12" width="984" height="34" rx="6" fill="#003366"/>
+  <text x="534" y="34" text-anchor="middle" fill="#FFFFFF" font-size="13.8" font-weight="700">Core 1.1 Autonomous Search Cycle: Value-Density Admission  →  6+1 Operators  →  Contrastive RRF  →  Stratified Gate</text>
+  <g filter="url(#sh)">
+    <rect x="42" y="62" width="252" height="200" rx="8" fill="#F1F5FA" stroke="#1B4378" stroke-width="1.5"/>
+    <path d="M 42 70 Q 42 62 50 62 L 286 62 Q 294 62 294 70 L 294 96 L 42 96 Z" fill="#003366"/>
+    <text x="53" y="85.1" fill="#FFFFFF" font-size="13.6" font-weight="700">1. Orthogonal Seeding</text>
+    <text x="53" y="117.0" fill="#0F172A" font-size="12.1" font-weight="700">Root → ≤5 diverse branches</text>
+    <text x="53" y="136.2" fill="#1E293B" font-size="12.1">3-stage draft synthesis:</text>
+    <text x="53" y="155.4" class="mono" fill="#003366" font-size="11.299999999999999" font-weight="700">data_prep → model_def</text>
+    <text x="53" y="174.6" class="mono" fill="#003366" font-size="11.299999999999999" font-weight="700">→ train_eval → integrator</text>
+    <text x="53" y="193.8" fill="#0F172A" font-size="12.1" font-weight="700">.float() fp32 catalog guard</text>
+    <text x="53" y="213.0" fill="#475569" font-size="11.6">Local no_gain_count +</text>
+    <text x="53" y="232.2" fill="#475569" font-size="11.6">_after_best_finished filter</text>
+  </g>
+  <g filter="url(#sh)">
+    <rect x="316" y="62" width="338" height="200" rx="8" fill="#F4F8FD" stroke="#1E5699" stroke-width="1.5"/>
+    <path d="M 316 70 Q 316 62 324 62 L 646 62 Q 654 62 654 70 L 654 96 L 316 96 Z" fill="#1E5699"/>
+    <text x="327" y="85.1" fill="#FFFFFF" font-size="13.6" font-weight="700">2. Value-Density &amp; UCT ↔ Elite</text>
+    <text x="327" y="117.0" class="mono" fill="#003366" font-size="11.299999999999999" font-weight="700">priority = s(n,a)·P_ok / (need·ψ)</text>
+    <text x="327" y="136.2" class="mono" fill="#003366" font-size="11.299999999999999" font-weight="700">merit = 0.2 + str + nov + min(0.5,comp)</text>
+    <text x="327" y="155.4" fill="#0F172A" font-size="12.1" font-weight="700">• comp = mean((best ≠ y) ∧ (cand = y))</text>
+    <text x="327" y="174.6" fill="#0F172A" font-size="12.1" font-weight="700">• Root-draft repair boost: 1.15 (≤2 tries)</text>
+    <text x="327" y="193.8" fill="#1E293B" font-size="12.1">• UCT c(t): 1.414 → 0.50; p ∈ [0.5, 0.7]</text>
+    <text x="327" y="213.0" fill="#1E293B" font-size="12.1">• Smooth step_reward ∈ [-1, 1.5]</text>
+    <text x="327" y="232.2" fill="#475569" font-size="11.6">• Decoupled slot_share kill ceiling</text>
+  </g>
+  <g filter="url(#sh)">
+    <rect x="676" y="62" width="350" height="200" rx="8" fill="#FFFFFF" stroke="#1B4378" stroke-width="1.5"/>
+    <path d="M 676 70 Q 676 62 684 62 L 1018 62 Q 1026 62 1026 70 L 1026 96 L 676 96 Z" fill="#1B4378"/>
+    <text x="687" y="85.1" fill="#FFFFFF" font-size="13.6" font-weight="700">3. 6 LLM Operators + Promote</text>
+    <text x="687" y="117.0" fill="#0F172A" font-size="12.1" font-weight="700">Exploitation &amp; Local Recovery:</text>
+    <text x="687" y="136.2" fill="#1E293B" font-size="12.1">refine — AST-scoped lineage patch</text>
+    <text x="687" y="155.4" fill="#1E293B" font-size="12.1">repair — error-indexed fix (Thk OFF)</text>
+    <text x="687" y="174.6" fill="#0F172A" font-size="12.1" font-weight="700">promote — zero-LLM checkpoint resume</text>
+    <text x="687" y="193.8" fill="#0F172A" font-size="12.1" font-weight="700">Plateau Escape &amp; Recombination:</text>
+    <text x="687" y="213.0" fill="#1E293B" font-size="12.1">retrospect — escalated reflection</text>
+    <text x="687" y="232.2" fill="#1E293B" font-size="12.1">borrow / synthesis — cross-branch</text>
+  </g>
+  <line x1="294" y1="162" x2="313" y2="162" stroke="#003366" stroke-width="2.1" marker-end="url(#arrNavy)"/>
+  <line x1="654" y1="162" x2="673" y2="162" stroke="#1E5699" stroke-width="2.1" marker-end="url(#arrNavy)"/>
+  <g filter="url(#sh)">
+    <rect x="42" y="296" width="304" height="222" rx="8" fill="#FDF9EF" stroke="#9A6700" stroke-width="1.5"/>
+    <path d="M 42 304 Q 42 296 50 296 L 338 296 Q 346 296 346 304 L 346 330 L 42 330 Z" fill="#9A6700"/>
+    <text x="53" y="319.1" fill="#FFFFFF" font-size="13.6" font-weight="700">4. Contrastive Hybrid RRF Store</text>
+    <text x="53" y="351.0" class="mono" fill="#003366" font-size="11.2" font-weight="700">experience.py · effect ∈ {+1, 0, -1}</text>
+    <text x="53" y="370.2" fill="#0F172A" font-size="12.0" font-weight="700">• Dense: CPU Qwen3-Embedding-0.6B</text>
+    <text x="53" y="389.4" fill="#1E293B" font-size="12.0">  1024-d cosine ≥ 0.35 (¥0 API cost)</text>
+    <text x="53" y="408.6" fill="#0F172A" font-size="12.0" font-weight="700">• Sparse: CamelCase + CJK BM25</text>
+    <text x="53" y="427.8" fill="#1E293B" font-size="12.0">  k1=1.5, b=0.75 (splits identifiers)</text>
+    <text x="53" y="447.0" class="mono" fill="#003366" font-size="11.2" font-weight="700">• RRF(i)=0.5/(60+r_kw)+0.5/(60+r_vec)</text>
+    <text x="53" y="466.2" fill="#1E293B" font-size="12.0">• Top-2 (+1) gains + Top-2 (-1) fails</text>
+    <text x="53" y="485.4" fill="#475569" font-size="11.5">  (prioritizing direct failed children)</text>
+  </g>
+  <g filter="url(#sh)">
+    <rect x="368" y="296" width="318" height="222" rx="8" fill="#F1F5FA" stroke="#1B4378" stroke-width="1.5"/>
+    <path d="M 368 304 Q 368 296 376 296 L 678 296 Q 686 296 686 304 L 686 330 L 368 330 Z" fill="#1B4378"/>
+    <text x="379" y="319.1" fill="#FFFFFF" font-size="13.6" font-weight="700">5. Codegen, AST Patch &amp; Smoke</text>
+    <text x="379" y="351.0" class="mono" fill="#003366" font-size="11.2" font-weight="700">planner → patch_coder / script_coder</text>
+    <text x="379" y="370.2" fill="#0F172A" font-size="12.0" font-weight="700">• Role-stratified thinking:</text>
+    <text x="379" y="389.4" fill="#1E293B" font-size="12.0">  ON: planner/draft | OFF: patch/repair</text>
+    <text x="379" y="408.6" fill="#0F172A" font-size="12.0" font-weight="700">• AST-scoped SEARCH/REPLACE:</text>
+    <text x="379" y="427.8" fill="#1E293B" font-size="12.0">  3-tier indent match; locks val split</text>
+    <text x="379" y="447.0" fill="#1E293B" font-size="12.0">• Pre-run risk reviewer (anti-snoop)</text>
+    <text x="379" y="466.2" fill="#0F172A" font-size="12.0" font-weight="700">• 200-row SMOKE=1 cheap pre-filter</text>
+    <text x="379" y="485.4" fill="#475569" font-size="11.5">  (caught 21 + 11 crashes in seconds)</text>
+  </g>
+  <g filter="url(#sh)">
+    <rect x="708" y="296" width="318" height="222" rx="8" fill="#F1FAF9" stroke="#0F6B6B" stroke-width="1.5"/>
+    <path d="M 708 304 Q 708 296 716 296 L 1018 296 Q 1026 296 1026 304 L 1026 330 L 708 330 Z" fill="#0F6B6B"/>
+    <text x="719" y="319.1" fill="#FFFFFF" font-size="13.6" font-weight="700">6. Dedup &amp; Stratified OOS Gate</text>
+    <text x="719" y="351.0" class="mono" fill="#003366" font-size="11.2" font-weight="700">metrics.py · bookkeeping.py · final.py</text>
+    <text x="719" y="370.2" fill="#0F172A" font-size="12.0" font-weight="700">• PredSignature Clone Dedup:</text>
+    <text x="719" y="389.4" fill="#1E293B" font-size="12.0">  rows ≥ 20, overlap ≥ 0.90, agree ≥ 0.995</text>
+    <text x="719" y="408.6" fill="#1E293B" font-size="12.0">  prob_MAD &lt; 0.005, rel_MAD ≤ 1e-3</text>
+    <text x="719" y="427.8" fill="#1E293B" font-size="12.0">• Auto Metric ID (26-metric library)</text>
+    <text x="719" y="447.0" fill="#0F172A" font-size="12.0" font-weight="700">• stratified_halves(rows, y): A ↔ B</text>
+    <text x="719" y="466.2" fill="#0F172A" font-size="12.0" font-weight="700">• Dual-half gain ≥ 1e-4 (or Δlogloss</text>
+    <text x="719" y="485.4" fill="#475569" font-size="11.5">  &lt; -0.001) else Zero-Harm Single</text>
+  </g>
+  <path d="M 851 262 L 851 279 L 527 279 L 527 293" fill="none" stroke="#334155" stroke-width="2.1" marker-end="url(#arrSlate)"/>
+  <line x1="346" y1="407" x2="365" y2="407" stroke="#9A6700" stroke-width="2.1" marker-end="url(#arrGold)"/>
+  <line x1="686" y1="407" x2="705" y2="407" stroke="#0F6B6B" stroke-width="2.1" marker-end="url(#arrTeal)"/>
+  <path d="M 527 518 L 527 564 L 18 564 L 18 162 L 39 162" fill="none" stroke="#003366" stroke-width="2.1" marker-end="url(#arrNavy)"/>
+  <line x1="194" y1="564" x2="194" y2="521" stroke="#003366" stroke-width="2.1" marker-end="url(#arrNavy)"/>
+  <rect x="220" y="551" width="446" height="25" rx="5" fill="#FFFFFF" stroke="#003366" stroke-width="1.3"/>
+  <text x="443" y="568" text-anchor="middle" fill="#003366" font-size="11.8" font-weight="700">Feedback: step_reward, complementarity, experience index &amp; pruning</text>
+  <rect x="708" y="547" width="318" height="32" rx="6" fill="#F1FAF9" stroke="#0F6B6B" stroke-width="1.4"/>
+  <text x="867" y="568" text-anchor="middle" fill="#0F6B6B" font-size="12.2" font-weight="700">Verified Delivery → final/predictions.csv</text>
+  <line x1="867" y1="518" x2="867" y2="544" stroke="#0F6B6B" stroke-width="2.1" marker-end="url(#arrTeal)"/>
+</svg>

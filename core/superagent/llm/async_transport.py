@@ -13,7 +13,7 @@ from email.utils import parsedate_to_datetime
 import httpx
 import openai
 
-from .gateway import NON_RETRYABLE_STATUS, FatalAPIError, TransientAPIError, TransportResponse, _token_count
+from .gateway import NON_RETRYABLE_STATUS, FatalAPIError, TransientAPIError, TransportResponse, _needs_compat_thinking_disable, _token_count
 from .ledger import CancelledCall
 
 
@@ -56,6 +56,7 @@ def retry_after(value):
 
 class AsyncDeepSeekTransport:
     def __init__(self, base_url, key, limits, slots):
+        self.base_url = str(base_url)
         self.key, self.limits = key, limits
         self._db_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="deepseek-db")
         self.loop = asyncio.new_event_loop()
@@ -225,6 +226,9 @@ class AsyncDeepSeekTransport:
             options["extra_body"]["reasoning_effort"] = request["reasoning_effort"]
         else:
             options["temperature"] = request["temperature"]
+            if _needs_compat_thinking_disable(self.base_url):
+                options["extra_body"]["reasoning_effort"] = "none"
+                options["extra_body"]["chat_template_kwargs"] = {"enable_thinking": False}
         if request["json_mode"]:
             options["response_format"] = {"type": "json_object"}
         usage = {}

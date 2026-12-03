@@ -1,0 +1,132 @@
+2026-12-02 16:24:10,181 INFO MainThread task /home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/task -> /home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/core
+2026-12-02 16:24:13,618 INFO MainThread detected modalities: ['tabular']; catalog entries shown: 5
+2026-12-02 16:24:18.521774: E external/local_xla/xla/stream_executor/cuda/cuda_fft.cc:467] Unable to register cuFFT factory: Attempting to register factory for plugin cuFFT when one has already been registered
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+E0000 00:00:1796199858.539285 4179111 cuda_dnn.cc:8579] Unable to register cuDNN factory: Attempting to register factory for plugin cuDNN when one has already been registered
+E0000 00:00:1796199858.544937 4179111 cuda_blas.cc:1407] Unable to register cuBLAS factory: Attempting to register factory for plugin cuBLAS when one has already been registered
+W0000 00:00:1796199858.559641 4179111 computation_placer.cc:177] computation placer already registered. Please check linkage and avoid linking the same target more than once.
+W0000 00:00:1796199858.559669 4179111 computation_placer.cc:177] computation placer already registered. Please check linkage and avoid linking the same target more than once.
+W0000 00:00:1796199858.559673 4179111 computation_placer.cc:177] computation placer already registered. Please check linkage and avoid linking the same target more than once.
+W0000 00:00:1796199858.559676 4179111 computation_placer.cc:177] computation placer already registered. Please check linkage and avoid linking the same target more than once.
+2026-12-02 16:24:18.563597: I tensorflow/core/platform/cpu_feature_guard.cc:210] This TensorFlow binary is optimized to use available CPU instructions in performance-critical operations.
+To enable the following instructions: AVX2 FMA, in other operations, rebuild TensorFlow with the appropriate compiler flags.
+2026-12-02 16:24:21,105 INFO MainThread local embedding: Qwen/Qwen3-Embedding-0.6B, device=cpu dtype=torch.float32
+2026-12-02 16:24:21,242 INFO MainThread controller: adaptive
+2026-12-02 16:29:16,622 INFO draft_2 initial draft 38ccbe32e45141a9 generated (staged)
+2026-12-02 16:29:25,279 INFO worker-0 node 38ccbe32e45141a9 step 1 draft on root: FAILED ['reported_error', 'runtime_error', 'no_score', 'no_predictions'] score=None best=None
+2026-12-02 16:31:11,165 INFO draft_0 initial draft 67b4ca256d734f2d generated (staged)
+2026-12-02 16:32:19,760 INFO worker-0 node 74ee330765b949cd step 2 repair on 38ccbe32e45141a9: ok score=0.752217 best=0.752217
+2026-12-02 16:32:31,937 INFO draft_1 initial draft 39a921cc8def4cf2 generated (staged)
+2026-12-02 16:32:52,366 INFO worker-1 node 39a921cc8def4cf2 step 3 draft on root: ok score=0.764039 best=0.764039
+2026-12-02 16:35:47,552 INFO worker-3 node 037f58599ffc4cb7 step 4 promote on 74ee330765b949cd: FAILED ['runtime_error'] score=None best=0.764039
+2026-12-02 16:37:21,578 INFO worker-0 node 8134592cd65546d1 step 5 refine on 74ee330765b949cd: ok score=0.751724 best=0.764039
+2026-12-02 16:38:20,012 INFO worker-0 node 62b096c240d64042 step 6 refine on 8134592cd65546d1: FAILED ['reported_error', 'runtime_error', 'no_score', 'no_predictions'] score=None best=0.764039
+2026-12-02 16:38:33,029 INFO worker-3 node 1ac9ee8d5f7942e5 step 7 refine on 39a921cc8def4cf2: ok score=0.76601 best=0.76601
+2026-12-02 16:38:38,685 INFO worker-2 node 67b4ca256d734f2d step 8 draft on root: ok score=0.766502 best=0.766502
+2026-12-02 16:41:31,640 WARNING worker-1 LLM route deferred: HTTP 524; cool down 120s
+2026-12-02 16:41:32,111 INFO worker-2 node c07d5fbc0f924803 step 9 refine on 67b4ca256d734f2d: ok score=0.761084 best=0.766502
+2026-12-02 16:42:13,972 WARNING worker-0 node bf7a47e44d6f4d3b: could not read the run log with the LLM (HTTP 524; cool down 120s); using code-only fallback
+2026-12-02 16:42:13,972 INFO worker-0 node bf7a47e44d6f4d3b: marker score 0.752217 differs from the LLM's reading None; using the marker
+2026-12-02 16:42:14,123 INFO worker-0 node bf7a47e44d6f4d3b step 10 repair on 037f58599ffc4cb7: ok score=0.752217 best=0.766502
+2026-12-02 16:42:43,963 WARNING worker-2 node 554480093cf246f1: could not read the run log with the LLM (endpoint cooling down); using code-only fallback
+2026-12-02 16:42:43,963 INFO worker-2 node 554480093cf246f1: marker score 0.751724 differs from the LLM's reading None; using the marker
+2026-12-02 16:42:44,057 INFO worker-2 node 554480093cf246f1 step 11 promote on 8134592cd65546d1: FAILED ['reported_error', 'runtime_error'] score=None best=0.766502
+2026-12-02 16:44:13,454 WARNING worker-3 node aa37d737892944d9: could not read the run log with the LLM (endpoint cooling down); using code-only fallback
+2026-12-02 16:44:13,454 INFO worker-3 node aa37d737892944d9: marker score 0.751232 differs from the LLM's reading None; using the marker
+2026-12-02 16:44:13,584 INFO worker-3 node aa37d737892944d9 step 12 retrospect on 74ee330765b949cd: ok score=0.751232 best=0.766502
+2026-12-02 16:46:48,846 WARNING worker-1 LLM route deferred: HTTP 524; cool down 120s
+2026-12-02 16:46:52,607 WARNING worker-0 LLM route deferred: HTTP 524; cool down 120s
+2026-12-02 16:47:10,496 WARNING worker-3 node bf8df98010ed4658: could not read the run log with the LLM (endpoint cooling down); using code-only fallback
+2026-12-02 16:47:10,496 INFO worker-3 node bf8df98010ed4658: marker score 0.751232 differs from the LLM's reading None; using the marker
+2026-12-02 16:47:10,794 INFO worker-3 node bf8df98010ed4658 step 13 promote on aa37d737892944d9: FAILED ['reported_error', 'runtime_error'] score=None best=0.766502
+2026-12-02 16:47:22,434 WARNING worker-2 LLM route deferred: HTTP 524; cool down 120s
+2026-12-02 16:50:47,552 INFO worker-3 node e03896ec45914f9b step 14 refine on c07d5fbc0f924803: FAILED ['reported_error', 'runtime_error', 'no_score', 'no_predictions'] score=None best=0.766502
+2026-12-02 16:52:03,784 INFO worker-0 node aa8f6394953e48da step 15 retrospect on bf7a47e44d6f4d3b: ok score=0.750246 best=0.766502
+2026-12-02 16:52:04,754 INFO worker-2 node 1be97c34900443ee step 16 refine on 67b4ca256d734f2d: ok score=0.766995 best=0.766995
+2026-12-02 16:52:53,344 WARNING worker-3 LLM route deferred: HTTP 524; cool down 120s
+2026-12-02 16:52:56,500 WARNING worker-1 node c016cb0ba99448c1: could not read the run log with the LLM (endpoint cooling down); using code-only fallback
+2026-12-02 16:52:56,501 INFO worker-1 node c016cb0ba99448c1: marker score 0.771429 differs from the LLM's reading None; using the marker
+2026-12-02 16:52:56,824 INFO worker-1 node c016cb0ba99448c1 step 17 refine on 1ac9ee8d5f7942e5: ok score=0.771429 best=0.771429
+2026-12-02 16:54:07,202 WARNING worker-3 node 2e11609665504901: could not read the run log with the LLM (endpoint cooling down); using code-only fallback
+2026-12-02 16:54:07,202 INFO worker-3 node 2e11609665504901: marker score 0.750246 differs from the LLM's reading None; using the marker
+2026-12-02 16:54:07,358 INFO worker-3 node 2e11609665504901 step 18 promote on aa8f6394953e48da: FAILED ['reported_error', 'runtime_error'] score=None best=0.771429
+2026-12-02 16:56:36,645 INFO worker-0 node a912bbeadb7345fe step 19 refine on 1be97c34900443ee: ok score=0.766502 best=0.771429
+2026-12-02 16:56:40,131 INFO worker-2 node dc2ac2fbbb3d4e9d step 20 refine on 1ac9ee8d5f7942e5: FAILED ['reported_error', 'runtime_error', 'no_score', 'no_predictions'] score=None best=0.771429
+2026-12-02 16:58:19,820 INFO worker-3 node b1ce9f8ffac24c94 step 21 retrospect on bf7a47e44d6f4d3b: ok score=0.754187 best=0.771429
+2026-12-02 16:58:45,799 WARNING worker-2 LLM route deferred: HTTP 524; cool down 120s
+2026-12-02 16:59:39,373 WARNING worker-0 node bd2fc9edcfab4b6d: could not read the run log with the LLM (endpoint cooling down); using code-only fallback
+2026-12-02 16:59:39,373 INFO worker-0 node bd2fc9edcfab4b6d: marker score 0.769458 differs from the LLM's reading None; using the marker
+2026-12-02 16:59:39,589 INFO worker-0 node bd2fc9edcfab4b6d step 22 refine on a912bbeadb7345fe: ok score=0.769458 best=0.771429
+2026-12-02 16:59:59,468 WARNING worker-2 node 1198be2a2d2e48e8: could not read the run log with the LLM (endpoint cooling down); using code-only fallback
+2026-12-02 16:59:59,469 INFO worker-2 node 1198be2a2d2e48e8: marker score 0.754187 differs from the LLM's reading None; using the marker
+2026-12-02 16:59:59,626 INFO worker-2 node 1198be2a2d2e48e8 step 23 promote on b1ce9f8ffac24c94: FAILED ['reported_error', 'runtime_error'] score=None best=0.771429
+2026-12-02 17:02:25,230 INFO worker-1 node 25c0e138b95346e0 step 24 refine on c016cb0ba99448c1: ok score=0.770936 best=0.771429
+2026-12-02 17:03:00,665 INFO worker-2 node 4317e8c061054afc step 25 refine on bd2fc9edcfab4b6d: ok score=0.766995 best=0.771429
+2026-12-02 17:04:08,617 WARNING worker-3 LLM route deferred: HTTP 524; cool down 120s
+2026-12-02 17:05:40,740 WARNING worker-2 node 8a9d880e99564993: could not read the run log with the LLM (endpoint cooling down); using code-only fallback
+2026-12-02 17:05:40,740 INFO worker-2 node 8a9d880e99564993: marker score 0.767488 differs from the LLM's reading None; using the marker
+2026-12-02 17:05:40,934 INFO worker-2 node 8a9d880e99564993 step 26 refine on 4317e8c061054afc: ok score=0.767488 best=0.771429
+2026-12-02 17:06:14,382 INFO worker-3 node b1f3c8c022894ca9 step 27 synthesis on root: FAILED ['review_unresolved'] score=None best=0.771429
+2026-12-02 17:09:32,610 INFO worker-0 node 1d0d33ccc8624043 step 28 refine on 8a9d880e99564993: FAILED ['review_unresolved'] score=None best=0.771429
+2026-12-02 17:11:10,192 INFO worker-0 node cc05de5a91bd42f2 step 29 retrospect on bd2fc9edcfab4b6d: ok score=0.768473 best=0.771429
+2026-12-02 17:14:01,697 INFO worker-3 node d270c220571741b5 step 30 retrospect on 1be97c34900443ee: ok score=0.762069 best=0.771429
+2026-12-02 17:15:53,189 INFO worker-0 node c75247923701458f step 31 retrospect on cc05de5a91bd42f2: ok score=0.763547 best=0.771429
+2026-12-02 17:19:14,429 INFO worker-2 node c6c2d06099b34431 step 32 retrospect on c75247923701458f: FAILED ['reported_error', 'runtime_error', 'no_score', 'no_predictions'] score=None best=0.771429
+2026-12-02 17:19:35,579 INFO worker-3 node eda8f847bfb44c8a step 33 retrospect on bd2fc9edcfab4b6d: ok score=0.76601 best=0.771429
+2026-12-02 17:21:22,194 INFO worker-0 node 56d6b7c6fd204474 step 34 retrospect on cc05de5a91bd42f2: ok score=0.770443 best=0.771429
+2026-12-02 17:21:46,945 INFO worker-3 node 08d1df9960694460 step 35 retrospect on eda8f847bfb44c8a: FAILED ['reported_error', 'runtime_error', 'no_score', 'no_predictions'] score=None best=0.771429
+2026-12-02 17:22:13,289 INFO worker-2 node e5d0f85892a5481e step 36 retrospect on d270c220571741b5: FAILED ['reported_error', 'runtime_error', 'no_score', 'no_predictions'] score=None best=0.771429
+2026-12-02 17:24:40,702 INFO worker-2 node 90dc8e5fb09f4473 step 37 refine on 4317e8c061054afc: FAILED ['review_unresolved'] score=None best=0.771429
+2026-12-02 17:24:45,108 INFO worker-2 node 77b549871a8543fc step 38 draft on root: FAILED ['review_unresolved'] score=None best=0.771429
+2026-12-02 17:25:07,821 INFO worker-3 node f95cfc9f23794aae step 39 refine on 8a9d880e99564993: ok score=0.767488 best=0.771429
+2026-12-02 17:27:06,676 INFO worker-2 node 212c70f0a9db4d86 step 40 repair on 77b549871a8543fc: ok score=0.72266 best=0.771429
+2026-12-02 17:29:00,334 INFO worker-0 node 5b9afa82b8754c14 step 41 refine on 56d6b7c6fd204474: ok score=0.769458 best=0.771429
+2026-12-02 17:30:01,094 INFO worker-3 node 458bb0caa90f435a step 42 refine on f95cfc9f23794aae: ok score=0.763547 best=0.771429
+2026-12-02 17:31:29,385 INFO worker-2 node 99263c3d7e12416b step 43 refine on 212c70f0a9db4d86: ok score=0.772414 best=0.772414
+2026-12-02 17:31:32,791 INFO worker-1 node d89fa0662e7d4a76 step 44 refine on 25c0e138b95346e0: ok score=0.764532 best=0.772414
+2026-12-02 17:33:25,339 INFO worker-3 node ffeb5ef273da4766 step 45 retrospect on 56d6b7c6fd204474: ok score=0.764039 best=0.772414
+2026-12-02 17:36:26,552 INFO worker-2 node 1797a7c4b7e04755 step 46 refine on 99263c3d7e12416b: ok score=0.775862 best=0.775862
+2026-12-02 17:37:36,916 INFO worker-1 node 8a5dd1d5a7744057 step 47 retrospect on c016cb0ba99448c1: ok score=0.765025 best=0.775862
+2026-12-02 17:37:36,959 INFO worker-0 node 53106e8682844bb3 step 48 retrospect on 56d6b7c6fd204474: ok score=0.771921 best=0.775862
+2026-12-02 17:41:16,588 INFO worker-0 node 2b3687b1a62f4a85 step 49 retrospect on c016cb0ba99448c1: ok score=0.758128 best=0.775862
+2026-12-02 17:41:27,341 INFO worker-1 node 02b415cee70f4464 step 50 refine on 53106e8682844bb3: ok score=0.771429 best=0.775862
+2026-12-02 17:42:02,415 INFO worker-2 node aef5f76b99974e59 step 51 refine on 1797a7c4b7e04755: ok score=0.769951 best=0.775862
+2026-12-02 17:42:47,067 INFO worker-3 node e4ccd415597349a3 step 52 retrospect on 25c0e138b95346e0: ok score=0.76601 best=0.775862
+2026-12-02 17:46:22,455 INFO worker-1 node cacf153e0ded4cbc step 53 refine on 02b415cee70f4464: ok score=0.770936 best=0.775862
+2026-12-02 17:47:27,176 INFO worker-3 node 0157685b770b4607 step 54 retrospect on 25c0e138b95346e0: FAILED ['reported_error', 'runtime_error', 'no_score', 'no_predictions'] score=None best=0.775862
+2026-12-02 17:48:00,945 INFO worker-2 node a82e99d6a4724f77 step 55 refine on aef5f76b99974e59: ok score=0.771429 best=0.775862
+2026-12-02 17:52:09,924 INFO worker-0 node 851b8ca8b87c4c06 step 56 refine on 5b9afa82b8754c14: ok score=0.763054 best=0.775862
+2026-12-02 17:54:34,513 INFO worker-3 node ff4b7294c5dc4c8e step 57 refine on ffeb5ef273da4766: ok score=0.771429 best=0.775862
+2026-12-02 17:54:36,409 INFO worker-0 node c4d11ef0b9da43a3 step 58 retrospect on 53106e8682844bb3: ok score=0.766502 best=0.775862
+2026-12-02 17:55:32,380 INFO worker-1 node 902ad06b4b8a4dea step 59 refine on cacf153e0ded4cbc: ok score=0.766502 best=0.775862
+2026-12-02 17:55:39,027 INFO worker-2 node cb1009f99fb34fc0 step 60 refine on a82e99d6a4724f77: ok score=0.759606 best=0.775862
+2026-12-02 17:57:42,003 INFO worker-3 node c50b7c04a1824696 step 61 retrospect on ff4b7294c5dc4c8e: ok score=0.76601 best=0.775862
+2026-12-02 17:57:58,839 INFO worker-0 node e7f51c69082e4931 step 62 retrospect on 53106e8682844bb3: ok score=0.768966 best=0.775862
+2026-12-02 17:58:15,844 INFO worker-1 node 892537f366a34423 step 63 retrospect on 02b415cee70f4464: ok score=0.772906 best=0.775862
+2026-12-02 17:59:34,151 INFO worker-2 node 33eba713fb3a4cce step 64 retrospect on 1797a7c4b7e04755: ok score=0.76798 best=0.775862
+2026-12-02 18:03:41,744 INFO worker-2 node 16f103f3fde4422c step 65 retrospect on 1797a7c4b7e04755: ok score=0.771429 best=0.775862
+2026-12-02 18:04:40,482 INFO worker-0 node f000151ea1544625 step 66 retrospect on a82e99d6a4724f77: ok score=0.769951 best=0.775862
+2026-12-02 18:05:53,980 INFO worker-3 node 638174a96f5a47b7 step 67 retrospect on 99263c3d7e12416b: ok score=0.76798 best=0.775862
+2026-12-02 18:06:24,957 INFO worker-1 node ebcbe7f390d64f99 step 68 refine on e7f51c69082e4931: ok score=0.765517 best=0.775862
+2026-12-02 18:08:17,205 INFO worker-1 node 3c5c7b547408495f step 69 retrospect on 33eba713fb3a4cce: FAILED ['reported_error', 'runtime_error', 'no_score', 'no_predictions'] score=None best=0.775862
+2026-12-02 18:09:44,969 INFO worker-1 node 7b74775663f940bd step 70 repair on 62b096c240d64042: ok score=0.764532 best=0.775862
+2026-12-02 18:10:21,119 INFO worker-0 node 0b72dc8a54ed4d17 step 71 retrospect on f000151ea1544625: ok score=0.763547 best=0.775862
+2026-12-02 18:10:28,419 INFO worker-3 node 53dcc7a84f9448ea step 72 retrospect on 99263c3d7e12416b: ok score=0.772414 best=0.775862
+2026-12-02 18:12:13,915 INFO worker-0 node 5a28f8883f9a4ebe step 73 repair on 554480093cf246f1: ok score=0.752709 best=0.775862
+2026-12-02 18:13:10,764 INFO worker-2 node cef876a0edbc43b8 step 74 retrospect on a82e99d6a4724f77: ok score=0.755172 best=0.775862
+2026-12-02 18:13:22,165 INFO worker-2 node 0a602cf12ee242d6 step 75 repair on e03896ec45914f9b: FAILED ['reported_error', 'runtime_error', 'no_score', 'no_predictions'] score=None best=0.775862
+2026-12-02 18:15:19,507 INFO worker-1 node 1ded0de7ff7d4f9f step 76 retrospect on 638174a96f5a47b7: ok score=0.769458 best=0.775862
+2026-12-02 18:15:38,326 INFO worker-2 node 9f046ad33a614b33 step 77 repair on 2e11609665504901: ok score=0.750246 best=0.775862
+2026-12-02 18:15:58,016 INFO worker-3 node 511bd1c75f7942ae step 78 retrospect on 53dcc7a84f9448ea: ok score=0.774877 best=0.775862
+2026-12-02 18:16:32,289 INFO worker-1 node eb1ee795859a4491 step 79 repair on dc2ac2fbbb3d4e9d: FAILED ['content_error'] score=None best=0.775862
+2026-12-02 18:17:50,195 INFO worker-2 node 524cda3632a64a12 step 80 retrospect on 1ded0de7ff7d4f9f: FAILED ['reported_error', 'runtime_error', 'no_score', 'no_predictions'] score=None best=0.775862
+2026-12-02 18:19:02,070 INFO worker-1 node 7f8d72bdc8444eba step 81 repair on 1198be2a2d2e48e8: ok score=0.713793 best=0.775862
+2026-12-02 18:19:47,221 WARNING worker-0 node 2ea7f0ae291446a3: could not read the run log with the LLM (cost limit including in-flight and unknown usage); using code-only fallback
+2026-12-02 18:19:47,221 INFO worker-0 node 2ea7f0ae291446a3: marker score 0.767488 differs from the LLM's reading None; using the marker
+2026-12-02 18:19:47,600 INFO worker-0 node 2ea7f0ae291446a3 step 82 retrospect on e4ccd415597349a3: ok score=0.767488 best=0.775862
+2026-12-02 18:20:31,980 WARNING worker-1 node e0e9727288ed42ab: could not read the run log with the LLM (cost limit including in-flight and unknown usage); using code-only fallback
+2026-12-02 18:20:31,981 INFO worker-1 node e0e9727288ed42ab: marker score 0.635961 differs from the LLM's reading None; using the marker
+2026-12-02 18:20:32,479 INFO worker-1 node e0e9727288ed42ab step 83 repair on 08d1df9960694460: ok score=0.635961 best=0.775862
+2026-12-02 18:21:42,858 INFO worker-2 node dff8ef928ddf4704 step 84 repair on b1f3c8c022894ca9: ok score=0.758128 best=0.775862
+2026-12-02 18:21:55,005 INFO MainThread final result: single (single); no ensemble beat the single best solution on both validation halves (the ensembles tied with it on the task metric; no second measure for this encoding)
+2026-12-02 18:21:55,601 INFO MainThread finished: status=success stop_reason=no_deliverable_action best=0.775862

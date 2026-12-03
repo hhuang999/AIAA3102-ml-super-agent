@@ -195,8 +195,8 @@
   usage: finetune
   title: "DeBERTa-v3-base fine-tuning"
   when_to_use: "English text when accuracy matters most."
-  input_notes: "Maximum length 512 tokens. Use a small learning rate (1e-5 to 3e-5). If training is unstable, turn mixed precision off."
-  pitfalls: "fp16 autocast with a GradScaler often gives NaN losses or dtype errors with this model. Use bf16 autocast where torch.cuda.is_bf16_supported() is true, otherwise train in float32. Keep the weights in float32 and do not call .half() on the model."
+  input_notes: "Maximum length 512 tokens. Use a small learning rate (1e-5 to 3e-5) with linear warmup and gradient clipping (max_norm=1.0). Always cast the loaded model to float32 (.float()) immediately after from_pretrained() and train in pure float32."
+  pitfalls: "CRITICAL: The DeBERTa-v3-base checkpoint stores weights in float16, so transformers>=5 loads float16 parameters by default unless you call .float() (or pass dtype=torch.float32), which causes Half/Float LayerNorm/Linear crashes and NaN losses. Always call .float() on the loaded backbone and train DeBERTa-v3 in pure float32 (no fp16/bf16 autocast, no GradScaler, never call .half()). Never silently fall back to TF-IDF if loading fails; raise the error so repair fixes the path or dtype."
   library: "transformers"
   hub_id: "microsoft/deberta-v3-base"
   fetch: snapshot
@@ -205,7 +205,7 @@
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
     name = "microsoft/deberta-v3-base"
     tok = AutoTokenizer.from_pretrained(name)
-    model = AutoModelForSequenceClassification.from_pretrained(name, num_labels=2)
+    model = AutoModelForSequenceClassification.from_pretrained(name, num_labels=2).float()
     batch = tok(["an example sentence"], truncation=True, max_length=256, padding=True, return_tensors="pt")
     with torch.no_grad():
         print(model(**batch).logits.shape)  # (1, 2)
@@ -225,7 +225,7 @@
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
     name = "answerdotai/ModernBERT-base"
     tok = AutoTokenizer.from_pretrained(name)
-    model = AutoModelForSequenceClassification.from_pretrained(name, num_labels=2)
+    model = AutoModelForSequenceClassification.from_pretrained(name, num_labels=2).float()
     batch = tok(["an example sentence"], truncation=True, max_length=512, padding=True, return_tensors="pt")
     with torch.no_grad():
         print(model(**batch).logits.shape)  # (1, 2)
@@ -245,7 +245,7 @@
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
     name = "FacebookAI/xlm-roberta-base"
     tok = AutoTokenizer.from_pretrained(name)
-    model = AutoModelForSequenceClassification.from_pretrained(name, num_labels=2)
+    model = AutoModelForSequenceClassification.from_pretrained(name, num_labels=2).float()
     batch = tok(["一个例子", "an example"], truncation=True, max_length=256, padding=True, return_tensors="pt")
     with torch.no_grad():
         print(model(**batch).logits.shape)  # (2, 2)

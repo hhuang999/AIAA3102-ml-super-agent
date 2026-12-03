@@ -1,0 +1,67 @@
+{
+  "schema_version": "0.1",
+  "execution_kind": "real_core",
+  "core": {
+    "state": "success",
+    "status": "success",
+    "returncode": 0,
+    "valid_solution": true
+  },
+  "evaluation": {
+    "status": "evaluated",
+    "test_accuracy": 0.7753712871287128,
+    "correct": 2506,
+    "selected_before_scoring": true,
+    "final_choice": "final",
+    "predictions_sha256": "555e0840725ee25874aecfd2e70104a90ad168e191e5f27cfaddb10bb7f00a00",
+    "task_manifest_sha256": "775e51d2a8531b7f8fd2d6dfc9a8611903e57e7b3c53038f15782b46de74ac78",
+    "collection_sha256": "80634d3dad36ff997a441e190541606cbbe6a1ad23ea8dbc3379c85adade277e",
+    "execution_kind": "real_core",
+    "rows": 3232
+  },
+  "report": {
+    "state": "not_generated",
+    "mode": null,
+    "reason": null,
+    "report_md": null,
+    "report_json": null
+  },
+  "files": {
+    "run_dir": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/headlines_ctr_clean/20261202-114443/run",
+    "evidence_json": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/headlines_ctr_clean/20261202-114443/run/adapter/evidence.json",
+    "collection_json": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/headlines_ctr_clean/20261202-114443/run/adapter/collection.json",
+    "launch_json": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/headlines_ctr_clean/20261202-114443/run/adapter/launch.json",
+    "runtime_json": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/headlines_ctr_clean/20261202-114443/run/adapter/runtime.json",
+    "stdout_log": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/headlines_ctr_clean/20261202-114443/run/adapter/core.stdout.log",
+    "stderr_log": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/headlines_ctr_clean/20261202-114443/run/adapter/core.stderr.log",
+    "predictions_csv": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/headlines_ctr_clean/20261202-114443/run/delivery/predictions.csv",
+    "selection_json": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/headlines_ctr_clean/20261202-114443/run/delivery/final/source.json",
+    "solution_scripts": [
+      "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/headlines_ctr_clean/20261202-114443/run/delivery/final/members/rank_01_f21f77ad71274e43/solution.py"
+    ],
+    "model_artifact_dirs": [
+      "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/headlines_ctr_clean/20261202-114443/run/delivery/final/members/rank_01_f21f77ad71274e43/artifacts"
+    ],
+    "core_logs_dir": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/headlines_ctr_clean/20261202-114443/run/delivery/core_logs",
+    "combine_script": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/headlines_ctr_clean/20261202-114443/run/delivery/final/combine.py",
+    "final_evaluation_json": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/headlines_ctr_clean/20261202-114443/run/adapter/final-evaluation.json"
+  },
+  "consistency": {
+    "status": "consistent",
+    "checked_fields": [
+      "/best/node_id",
+      "/best/score",
+      "/final/available",
+      "/final/kind",
+      "/final/method",
+      "/final/metric",
+      "/final/validation/score",
+      "/final/members"
+    ],
+    "conflicts": [],
+    "note": "仅表示已检查字段与状态一致，不是全文事实核验。"
+  },
+  "source_evidence_sha256": "3e21d1a3d72473207db546059ddfb4cb28b9f23926f47264c058b0821c03e7c5",
+  "summary": "方案有效，Core 正常结束；最终评分已完成；未生成可选报告。",
+  "issues": []
+}

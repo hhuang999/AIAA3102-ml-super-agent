@@ -1,0 +1,32 @@
+{
+  "schema_version": "0.1",
+  "state": "exited",
+  "execution_kind": "real_core",
+  "command": [
+    "/home/zhangyuming/course_project/MLEvolve/env_superagent/bin/python",
+    "-m",
+    "superagent.run",
+    "--task-dir",
+    "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/task",
+    "--output-dir",
+    "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/core",
+    "--higher-is-better",
+    "true",
+    "--seed",
+    "42",
+    "--config",
+    "/home/zhangyuming/course_project/Super_agent_core/core/configs/course_final_19cny_amr.yaml"
+  ],
+  "task_manifest_sha256": "b118fe555a9c72533764320b680bab686108269fb3cb4f9cd0a5b33b74ebaab7",
+  "config_sha256": "1c4f6f80b68f258997477d60796d29c9a379addffa61cf5da3d5959a9aa35ebf",
+  "runtime_sha256": "175c5aa7cd449c4e82eb6bcb91964f912029ecf4b03c81afbc83b3232673c7da",
+  "final_choice": "final",
+  "core_interface_version": "1.1",
+  "started_at": "2026-12-02T08:24:09.728060+00:00",
+  "higher_is_better": true,
+  "returncode": 0,
+  "interrupted": false,
+  "formal_evaluation_eligible": false,
+  "elapsed_secs": 7068.107361193979,
+  "finished_at": "2026-12-02T10:21:57.835573+00:00"
+}

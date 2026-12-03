@@ -1,0 +1,181 @@
+{
+  "available": true,
+  "kind": "single",
+  "method": "single",
+  "metric": "accuracy",
+  "encoding": "label",
+  "validation": {
+    "rows": 2030,
+    "half_sizes": [
+      1015,
+      1015
+    ],
+    "single_full_score": 0.7758620689655172,
+    "single_half_scores": [
+      0.7655172413793103,
+      0.7862068965517242
+    ],
+    "members_considered": [
+      "1797a7c4b7e04755",
+      "511bd1c75f7942ae",
+      "892537f366a34423",
+      "99263c3d7e12416b",
+      "53dcc7a84f9448ea",
+      "53106e8682844bb3"
+    ],
+    "score": 0.7758620689655172
+  },
+  "candidates": [
+    {
+      "method": "top2",
+      "weights": [
+        0.5,
+        0.5,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "half_scores": [
+        0.7655172413793103,
+        0.7862068965517242
+      ],
+      "full_score": 0.7758620689655172,
+      "accepted": false,
+      "half_verdicts": [
+        null,
+        null
+      ]
+    },
+    {
+      "method": "top3",
+      "weights": [
+        0.333333,
+        0.333333,
+        0.333333,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "half_scores": [
+        0.7694581280788177,
+        0.7862068965517242
+      ],
+      "full_score": 0.777832512315271,
+      "accepted": false,
+      "half_verdicts": [
+        "metric",
+        null
+      ]
+    },
+    {
+      "method": "top4",
+      "weights": [
+        0.25,
+        0.25,
+        0.25,
+        0.25,
+        0.0,
+        0.0
+      ],
+      "half_scores": [
+        0.7645320197044335,
+        0.7891625615763547
+      ],
+      "full_score": 0.776847290640394,
+      "accepted": false,
+      "half_verdicts": [
+        null,
+        "metric"
+      ]
+    },
+    {
+      "method": "top6",
+      "weights": [
+        0.166667,
+        0.166667,
+        0.166667,
+        0.166667,
+        0.166667,
+        0.166667
+      ],
+      "half_scores": [
+        0.767487684729064,
+        0.7852216748768472
+      ],
+      "full_score": 0.7763546798029557,
+      "accepted": false,
+      "half_verdicts": [
+        "metric",
+        null
+      ]
+    },
+    {
+      "method": "greedy",
+      "weights": [
+        0.142857,
+        0.285714,
+        0.285714,
+        0.142857,
+        0.0,
+        0.142857
+      ],
+      "half_scores": [
+        0.7605911330049261,
+        0.787192118226601
+      ],
+      "full_score": 0.7793103448275862,
+      "accepted": false,
+      "half_verdicts": [
+        null,
+        "metric"
+      ]
+    }
+  ],
+  "reason": "no ensemble beat the single best solution on both validation halves (the ensembles tied with it on the task metric; no second measure for this encoding)",
+  "metric_identification": {
+    "matched": 6,
+    "checked": 6,
+    "reason": "ok",
+    "per_metric": {
+      "accuracy": 6,
+      "balanced_accuracy": 0,
+      "f1_macro": 0,
+      "f1_weighted": 6,
+      "f1_binary": 0,
+      "precision_macro": 6,
+      "recall_macro": 0,
+      "mcc": 0,
+      "kappa": 0,
+      "kappa_linear": 0,
+      "kappa_quadratic": 0
+    }
+  },
+  "node_id": "1797a7c4b7e04755",
+  "members": [
+    {
+      "dir": "rank_01_1797a7c4b7e04755",
+      "rank": 1,
+      "node_id": "1797a7c4b7e04755",
+      "score": 0.775862,
+      "weight": 1.0
+    }
+  ],
+  "format": {
+    "id_col": "id",
+    "pred_cols": [
+      "label"
+    ],
+    "copy_cols": [],
+    "strategy": "vote",
+    "normalize": false,
+    "columns": [
+      "id",
+      "label"
+    ]
+  },
+  "columns": [
+    "id",
+    "label"
+  ]
+}

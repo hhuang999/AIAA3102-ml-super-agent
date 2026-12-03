@@ -1,0 +1,3 @@
+# Unified AIAA 3102 SuperAgent (COVE) dependencies (Core + Course Adapter)
+-r core/requirements.txt
+pytest>=8.0

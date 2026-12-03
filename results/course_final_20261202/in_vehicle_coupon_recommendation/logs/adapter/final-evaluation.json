@@ -1,0 +1,12 @@
+{
+  "status": "evaluated",
+  "test_accuracy": 0.7725660228616477,
+  "correct": 1960,
+  "selected_before_scoring": true,
+  "final_choice": "final",
+  "predictions_sha256": "7b0be4c6ad4166f57b952b10726a50de260f21e60cd0d51bc0197f35086895f8",
+  "task_manifest_sha256": "b118fe555a9c72533764320b680bab686108269fb3cb4f9cd0a5b33b74ebaab7",
+  "collection_sha256": "79d7e976ff8a325a4bbac5813c0aa2551843cb5094c3cf07f2e7739aab1e6fc0",
+  "execution_kind": "real_core",
+  "rows": 2537
+}

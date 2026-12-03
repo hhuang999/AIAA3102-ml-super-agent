@@ -1,0 +1,67 @@
+{
+  "schema_version": "0.1",
+  "execution_kind": "real_core",
+  "core": {
+    "state": "success",
+    "status": "success",
+    "returncode": 0,
+    "valid_solution": true
+  },
+  "evaluation": {
+    "status": "evaluated",
+    "test_accuracy": 0.7725660228616477,
+    "correct": 1960,
+    "selected_before_scoring": true,
+    "final_choice": "final",
+    "predictions_sha256": "7b0be4c6ad4166f57b952b10726a50de260f21e60cd0d51bc0197f35086895f8",
+    "task_manifest_sha256": "b118fe555a9c72533764320b680bab686108269fb3cb4f9cd0a5b33b74ebaab7",
+    "collection_sha256": "79d7e976ff8a325a4bbac5813c0aa2551843cb5094c3cf07f2e7739aab1e6fc0",
+    "execution_kind": "real_core",
+    "rows": 2537
+  },
+  "report": {
+    "state": "not_generated",
+    "mode": null,
+    "reason": null,
+    "report_md": null,
+    "report_json": null
+  },
+  "files": {
+    "run_dir": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run",
+    "evidence_json": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/adapter/evidence.json",
+    "collection_json": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/adapter/collection.json",
+    "launch_json": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/adapter/launch.json",
+    "runtime_json": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/adapter/runtime.json",
+    "stdout_log": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/adapter/core.stdout.log",
+    "stderr_log": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/adapter/core.stderr.log",
+    "predictions_csv": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/delivery/predictions.csv",
+    "selection_json": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/delivery/final/source.json",
+    "solution_scripts": [
+      "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/delivery/final/members/rank_01_1797a7c4b7e04755/solution.py"
+    ],
+    "model_artifact_dirs": [
+      "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/delivery/final/members/rank_01_1797a7c4b7e04755/artifacts"
+    ],
+    "core_logs_dir": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/delivery/core_logs",
+    "combine_script": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/delivery/final/combine.py",
+    "final_evaluation_json": "/home/zhangyuming/course_project/Super_agent_core/adapter/outputs/course/in_vehicle_coupon_recommendation/20261202-162404/run/adapter/final-evaluation.json"
+  },
+  "consistency": {
+    "status": "consistent",
+    "checked_fields": [
+      "/best/node_id",
+      "/best/score",
+      "/final/available",
+      "/final/kind",
+      "/final/method",
+      "/final/metric",
+      "/final/validation/score",
+      "/final/members"
+    ],
+    "conflicts": [],
+    "note": "仅表示已检查字段与状态一致，不是全文事实核验。"
+  },
+  "source_evidence_sha256": "14022e6af40e78927a89fd08dd31a8bf76ebcb08faf2824eac139da1eb172900",
+  "summary": "方案有效，Core 正常结束；最终评分已完成；未生成可选报告。",
+  "issues": []
+}

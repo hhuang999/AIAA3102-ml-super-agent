@@ -1,0 +1,1 @@
+{"ts": "2026-12-02T16:24:21+08:00", "elapsed_secs": 11.1, "event": "adaptive_start", "nodes": 0, "cost": 0.001868, "policy": {"shadow": false, "admission_quantile": 0.8, "initial_script_seconds": 600, "initial_other_seconds": 180, "initial_operation_cost": 0.1, "max_rung": 3, "explore_every": 4}, "limit_seconds": 604800.0}

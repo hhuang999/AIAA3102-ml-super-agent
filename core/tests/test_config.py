@@ -27,7 +27,7 @@ def test_partial_override_merges(tmp_path):
 
 @pytest.mark.parametrize(
     "preset",
-    [None, *[p for p in sorted((Path(__file__).resolve().parents[1] / "configs").glob("*.yaml")) if p.name != "amr_link.yaml"]],
+    [None, *[p for p in sorted((Path(__file__).resolve().parents[1] / "configs").glob("*.yaml")) if p.name not in ("amr_link.yaml", "course_final_19cny_amr.yaml")]],
 )
 def test_shipped_provider_routes(preset):
     cfg = build_config(preset, environ={})
@@ -39,8 +39,9 @@ def test_shipped_provider_routes(preset):
     assert (vector["backend"], vector["model"]) == ("local", "Qwen/Qwen3-Embedding-0.6B")
 
 
-def test_amr_link_preset():
-    cfg = build_config(Path(__file__).resolve().parents[1] / "configs" / "amr_link.yaml", environ={})
+@pytest.mark.parametrize("name", ["amr_link.yaml", "course_final_19cny_amr.yaml"])
+def test_amr_link_preset(name):
+    cfg = build_config(Path(__file__).resolve().parents[1] / "configs" / name, environ={})
     llm = cfg["llm"]
     assert llm["base_url"] == "https://amr-link.open-design.ai/v1"
     assert llm["api_key_env"] == "DEEPSEEK_AMR_API_KEY"

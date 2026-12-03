@@ -10,6 +10,7 @@ from typing import Any
 
 from .context import RunContext
 from .experience import Record, effect_label
+from .metrics import (VAL_PRED_NAME, VAL_PROB_NAME, PredSignature, is_duplicate_signature, load_pred_signature)
 from .textfmt import trim_with
 from .tree import Node
 from .utils import atomic_write_json, atomic_write_text, now_iso
@@ -174,21 +175,55 @@ def _pred_file(ctx: RunContext, n: Node) -> Path:
     return ctx.executor.run_dir(n.id) / "out" / "predictions.csv"
 
 
+def _node_pred_signature(ctx: RunContext, n: Node) -> PredSignature | None:
+    executor = getattr(ctx, "executor", None)
+    if executor is None or not hasattr(executor, "run_dir"):
+        return None
+    out_dir = executor.run_dir(n.id) / "out"
+    vp = out_dir / VAL_PRED_NAME
+    try:
+        st = vp.stat()
+    except OSError:
+        return None
+    prob_p = out_dir / VAL_PROB_NAME
+    try:
+        pst = prob_p.stat()
+        prob_key: tuple[int, int] | None = (pst.st_mtime_ns, pst.st_size)
+    except OSError:
+        prob_key = None
+    cache: dict[str, tuple[tuple[Any, ...], PredSignature | None]] = ctx.flags.setdefault("_pred_sig_cache", {})
+    key = (st.st_mtime_ns, st.st_size, prob_key)
+    cached = cache.get(n.id)
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    sig = load_pred_signature(out_dir)
+    cache[n.id] = (key, sig)
+    return sig
+
+
 def compute_top(ctx: RunContext) -> list[Node]:
     s = ctx.cfg["search"]
     per_branch = int(s["top_per_branch"])
     size = int(s["top_list_size"])
     tree = ctx.tree
     with tree.lock:
-        counts: dict[int, int] = {}
-        out: list[Node] = []
-        for n in tree.sorted_ok():
-            b = n.branch_id or 0
-            if counts.get(b, 0) >= per_branch:
-                continue
-            counts[b] = counts.get(b, 0) + 1
-            out.append(n)
-        return out[:size]
+        ranked = list(tree.sorted_ok())
+    counts: dict[int, int] = {}
+    out: list[Node] = []
+    kept_sigs: list[PredSignature | None] = []
+    for n in ranked:
+        if len(out) >= size:
+            break
+        b = n.branch_id or 0
+        if counts.get(b, 0) >= per_branch:
+            continue
+        sig = _node_pred_signature(ctx, n)
+        if sig is not None and any(is_duplicate_signature(ks, sig) for ks in kept_sigs):
+            continue
+        counts[b] = counts.get(b, 0) + 1
+        out.append(n)
+        kept_sigs.append(sig)
+    return out
 
 
 def _write_solution_dir(ctx: RunContext, d: Path, n: Node) -> None:
@@ -247,27 +282,50 @@ def retention_size(cfg: dict[str, Any]) -> int:
     return k
 
 
+def _checkpoint_dir(ctx: RunContext, n: Node) -> Path:
+    return ctx.executor.run_dir(n.id) / "checkpoints"
+
+
 def apply_retention(ctx: RunContext, top: list[Node]) -> None:
     k = retention_size(ctx.cfg)
     keep = {n.id for n in top[:k]}
     if ctx.tree.best is not None:
         keep.add(ctx.tree.best.id)
+    leases = set(ctx.flags.get("artifact_leases", ()))
+    top_cp_pool = {n.id for n in top[:max(k, 8)]}
     with ctx.tree.lock:
         evaluated = [n for n in ctx.tree.nodes if not n.is_root and n.evaluated]
+        keep_checkpoints = set(keep) | leases
+        for n in evaluated:
+            if n.pending_children > 0 or (
+                n.id in top_cp_pool
+                and n.ok
+                and n.checkpoint
+                and n.checkpoint.get("can_continue")
+                and not any(c.kind == "promote" for c in n.children)
+            ):
+                keep_checkpoints.add(n.id)
     for n in evaluated:
-        if n.id in keep or n.id in ctx.flags.get("artifact_leases", ()) or not n.has_artifacts:
-            continue
-        md = _model_dir(ctx, n)
-        if md.exists():
-            shutil.rmtree(md, ignore_errors=True)
-        n.has_artifacts = False
+        if n.id not in keep and n.id not in leases and n.has_artifacts:
+            md = _model_dir(ctx, n)
+            if md.exists():
+                shutil.rmtree(md, ignore_errors=True)
+            n.has_artifacts = False
+        if n.id not in keep_checkpoints:
+            cp_dir = _checkpoint_dir(ctx, n)
+            if cp_dir.exists():
+                shutil.rmtree(cp_dir, ignore_errors=True)
+            if n.checkpoint and n.checkpoint.get("can_continue"):
+                n.checkpoint["can_continue"] = False
 
 
 def after_assessment_files(ctx: RunContext, n: Node) -> None:
     """Run-directory housekeeping right after a node is assessed."""
-    out = ctx.executor.run_dir(n.id) / "out"
+    run_dir = ctx.executor.run_dir(n.id)
+    out = run_dir / "out"
     if n.is_failed and n.id != ctx.flags.get("repairable_id"):
         shutil.rmtree(out, ignore_errors=True)
+        shutil.rmtree(run_dir / "checkpoints", ignore_errors=True)
         n.has_artifacts = False
         return
     md = out / "model"

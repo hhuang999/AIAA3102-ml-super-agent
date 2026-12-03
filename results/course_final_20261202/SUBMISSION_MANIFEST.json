@@ -1,0 +1,90 @@
+{
+  "package_name": "AIAA3102_SuperAgent_4090_Backup_20261202",
+  "created_at_utc": "2026-12-02T12:41:05.524743+00:00",
+  "host": "4090 (hkust-ESC8000A-E11)",
+  "superagent_codebase": {
+    "git_branch": "main",
+    "git_base_commit": "aeea33397393bb6fcddb7df5b4e7afea420ba648",
+    "local_changes_patch_sha256": "b2f07bea208de16098dbe15e87966d911d6e86135290d1f99a97227a5983c081",
+    "pytest_non_llm_verified": "401 passed, 1 skipped, 0 failed"
+  },
+  "tasks": {
+    "headlines_ctr_clean": {
+      "source_run_id": "20261202-114443",
+      "status": "success",
+      "stop_reason": "no_deliverable_action",
+      "elapsed_secs": 17625.5,
+      "num_nodes": 125,
+      "num_ok_nodes": 81,
+      "num_branches": 5,
+      "archived_candidate_scripts": 125,
+      "best_node_id": "f21f77ad71274e43",
+      "final_kind": "single",
+      "validation_accuracy": 0.8212765957446808,
+      "sealed_test_accuracy": 0.7753712871287128,
+      "sealed_test_correct": 2506,
+      "sealed_test_rows": 3232,
+      "predictions_sha256": "555e0840725ee25874aecfd2e70104a90ad168e191e5f27cfaddb10bb7f00a00",
+      "frozen_predict_only_verified": true,
+      "llm_accounting_undiscounted_1_4_cny": {
+        "total_calls_front_plus_core": 502,
+        "network_failed_or_interrupted_missing_usage": 26,
+        "input_tokens": 7118748,
+        "cached_input_tokens_billed_at_full_rate": 1396736,
+        "output_tokens_including_reasoning": 2249458,
+        "reasoning_tokens": 1317771,
+        "undiscounted_cost_cny": 16.11658,
+        "budget_limit_cny": 20.0,
+        "within_budget": true
+      }
+    },
+    "in_vehicle_coupon_recommendation": {
+      "source_run_id": "20261202-162404",
+      "status": "success",
+      "stop_reason": "no_deliverable_action",
+      "elapsed_secs": 7065.4,
+      "num_nodes": 84,
+      "num_ok_nodes": 63,
+      "num_branches": 5,
+      "archived_candidate_scripts": 84,
+      "best_node_id": "1797a7c4b7e04755",
+      "final_kind": "single",
+      "validation_accuracy": 0.7758620689655172,
+      "sealed_test_accuracy": 0.7725660228616477,
+      "sealed_test_correct": 1960,
+      "sealed_test_rows": 2537,
+      "predictions_sha256": "7b0be4c6ad4166f57b952b10726a50de260f21e60cd0d51bc0197f35086895f8",
+      "frozen_predict_only_verified": true,
+      "llm_accounting_undiscounted_1_4_cny": {
+        "total_calls_front_plus_core": 403,
+        "network_failed_or_interrupted_missing_usage": 18,
+        "input_tokens": 8117233,
+        "cached_input_tokens_billed_at_full_rate": 1566720,
+        "output_tokens_including_reasoning": 2321515,
+        "reasoning_tokens": 1345166,
+        "undiscounted_cost_cny": 17.403293,
+        "budget_limit_cny": 20.0,
+        "within_budget": true
+      }
+    }
+  },
+  "report": {
+    "file": "report.pdf",
+    "source_dir": "report_source/",
+    "title": "COVE: Autonomous Cross-Modal ML via Complementarity-Driven Tree Search & Two-Half Verification",
+    "authors": [
+      "Yuming Zhang",
+      "Hongbo Huang",
+      "Zhenggang Xia"
+    ],
+    "pages_total": 14,
+    "layout": "HKUST independent cover + TOC (i) + two-column academic paper body (pp. 1-12), XeLaTeX",
+    "sha256": "85552bee688567e67ef17683cf6caba48e41a726ec6b22662334e61715690a45",
+    "size_bytes": 3131522,
+    "attached_at_utc": "2026-12-03T02:25:29.061082+00:00",
+    "independent_review_signoffs": {
+      "content_reviewer": "approved (#25, 0 P0, 0 P1)",
+      "layout_reviewer": "approved (#26 & #31 Rev 3, 0 P0, 0 P1)"
+    }
+  }
+}

@@ -39,6 +39,22 @@ class Bubblewrap:
                 raise InvalidInputError("verification_environment_unavailable: put Python in a dedicated environment")
             if not any(prefix.is_relative_to(root) for root in roots):
                 roots.append(prefix)
+        exe = Path(sys.executable)
+        if exe.is_symlink():
+            target = Path(os.readlink(exe))
+            if not target.is_absolute():
+                target = exe.parent / target
+            cur = target.parent
+            while cur != cur.parent:
+                if cur.is_symlink():
+                    if not any(cur == root or cur.is_relative_to(root) for root in roots):
+                        roots.append(cur)
+                    resolved_cur = cur.resolve()
+                    if resolved_cur != Path("/") and resolved_cur != Path.home() and not any(
+                        resolved_cur.is_relative_to(root) for root in roots if not root.is_symlink()
+                    ):
+                        roots.append(resolved_cur)
+                cur = cur.parent
         for root in roots:
             if root.is_symlink():
                 self.runtime.extend(("--symlink", os.readlink(root), str(root)))
@@ -48,32 +64,25 @@ class Bubblewrap:
             if Path(path).is_file():
                 self.runtime.extend(("--ro-bind", path, path))
         if self.num_gpus > 0:
+            if Path("/sys").exists():
+                self.runtime.extend(("--ro-bind", "/sys", "/sys"))
+            real_roots = [r for r in roots if not r.is_symlink()]
             for base in ("/usr/local/nvidia", "/usr/local/cuda"):
                 p = Path(base)
                 if not p.exists():
                     continue
                 resolved = p.resolve()
                 if p.is_symlink():
-                    if not any(resolved.is_relative_to(r) for r in roots):
+                    if not any(resolved.is_relative_to(r) for r in real_roots):
                         self.runtime.extend(("--ro-bind", str(resolved), str(resolved)))
-                    self.runtime.extend(("--symlink", os.readlink(p), str(p)))
-                elif not any(p.is_relative_to(r) for r in roots):
+                    if not any(p.is_relative_to(r) for r in real_roots):
+                        self.runtime.extend(("--symlink", os.readlink(p), str(p)))
+                elif not any(p.is_relative_to(r) for r in real_roots):
                     self.runtime.extend(("--ro-bind", str(p), str(p)))
             for dev in _NVIDIA_CTRL_DEVICES:
                 if Path(dev).exists():
                     self.runtime.extend(("--dev-bind", dev, dev))
-            cuda_vis = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
-            gpu_nodes: list[Path] = []
-            if cuda_vis and all(tok.strip().isdigit() for tok in cuda_vis.split(",") if tok.strip()):
-                for tok in cuda_vis.split(","):
-                    t = tok.strip()
-                    if t:
-                        cand = Path(f"/dev/nvidia{t}")
-                        if cand.exists():
-                            gpu_nodes.append(cand)
-            else:
-                gpu_nodes = sorted(Path("/dev").glob("nvidia[0-9]*"))
-            for node in dict.fromkeys(gpu_nodes):
+            for node in sorted(Path("/dev").glob("nvidia[0-9]*")):
                 if node.exists():
                     self.runtime.extend(("--dev-bind", str(node), str(node)))
         package = Path(__file__).resolve().parent

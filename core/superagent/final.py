@@ -28,8 +28,9 @@ import pandas as pd
 import numpy as np
 
 from .ensemble import SCRIPT_HELPERS, VOTE_STRATEGIES, combine, detect_format, member_sizes, weights
-from .metrics import (VAL_LABEL_NAME, VAL_PRED_NAME, Identification, Metric, ValFiles, identify_metric, load_val_files,
-                      metric_library, safe_score)
+from .metrics import (DEDUP_MIN_ROWS, VAL_LABEL_NAME, VAL_PRED_NAME, Identification, Metric, PredSignature, ValFiles,
+                      identify_metric, is_duplicate_signature, load_pred_signature, load_val_files, metric_library,
+                      safe_score)
 from .utils import atomic_write_json, atomic_write_text
 
 log = logging.getLogger("superagent")
@@ -613,9 +614,41 @@ def _choose(cands: Sequence[Candidate], columns: list[str], fmt: Mapping[str, An
     kc = [cands[i] for i in keep]
     kv = [vals[i] for i in keep]
     assert kv[0].true is not None
+    deduped_ids: list[str] = []
+    if len(rows) >= DEDUP_MIN_ROWS:
+        kept_sigs: list[PredSignature | None] = [load_pred_signature(kc[0].out_dir)]
+        uniq_idx = [0]
+        for idx in range(1, len(kc)):
+            sig = load_pred_signature(kc[idx].out_dir)
+            if sig is not None and any(is_duplicate_signature(ks, sig) for ks in kept_sigs):
+                deduped_ids.append(kc[idx].node_id)
+                continue
+            uniq_idx.append(idx)
+            kept_sigs.append(sig)
+        kc = [kc[i] for i in uniq_idx]
+        kv = [kv[i] for i in uniq_idx]
     use_tie = bool(cfg.get("tie_break", True))
     secondary = tie_break_metric(ident.metric) if use_tie else None
     scorer = Scorer(kv, kv[0].true, ident.metric, fmt, columns[0], secondary=secondary)
+    if len(kc) < 2:
+        halves = stratified_halves(rows, getattr(scorer, "truth", None))
+        single_halves = [scorer.pair([1.0], h)[0] for h in halves]
+        single_full = scorer.pair([1.0], rows)[0]
+        info["validation"] = {
+            "rows": len(rows),
+            "half_sizes": [len(h) for h in halves],
+            "single_full_score": single_full,
+            "single_half_scores": single_halves,
+            "score": single_full,
+            "members_considered": [kc[0].node_id],
+            "deduplicated_members": deduped_ids,
+        }
+        info["candidates"] = []
+        info["reason"] = (
+            "no ensemble beat the single best solution on both validation halves "
+            "(all peer candidates had duplicate validation predictions)"
+        )
+        return single, info
     tie_gain = float(cfg.get("tie_break_min_gain", 0.001)) if secondary is not None else None
     ev = evaluate(scorer, [c.score for c in kc], rows, hib, int(cfg["greedy_rounds"]), float(cfg["min_gain"]), tie_gain)
 
@@ -660,6 +693,8 @@ def _choose(cands: Sequence[Candidate], columns: list[str], fmt: Mapping[str, An
                             info["_selected_format"] = p_scorer.fmt
     info["validation"] = {"rows": len(rows), "half_sizes": ev["half_sizes"], "single_full_score": ev["single_full_score"],
                           "single_half_scores": ev["single_half_scores"], "members_considered": [c.node_id for c in kc]}
+    if deduped_ids:
+        info["validation"]["deduplicated_members"] = deduped_ids
     if "tie_break" in ev:
         info["validation"]["tie_break"] = ev["tie_break"]
     small = int(cfg.get("small_validation_rows", 200))

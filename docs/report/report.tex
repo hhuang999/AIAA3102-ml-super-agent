@@ -1,0 +1,765 @@
+% !TEX program = xelatex
+\documentclass[10pt,a4paper,twocolumn]{article}
+
+% =============================================================================
+% HKUST Academic Report Visual Specification (Adapted to Two-Column XeLaTeX)
+% =============================================================================
+\usepackage[
+  a4paper,
+  left=57pt,
+  right=57pt,
+  top=56pt,
+  bottom=47pt,
+  headheight=14pt,
+  headsep=14pt,
+  columnsep=18pt
+]{geometry}
+
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\setmonofont{Courier New}[Scale=0.84]
+
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage[table]{xcolor}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{titletoc}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{xurl}
+\usepackage[hidelinks,bookmarks=true,bookmarksnumbered=true]{hyperref}
+\hypersetup{
+  pdftitle={COVE: Autonomous Cross-Modal ML via Complementarity-Driven Tree Search \& Two-Half Verification},
+  pdfauthor={Yuming Zhang, Hongbo Huang, Zhenggang Xia},
+  pdfsubject={AIAA 3102 Final Project: General Algorithm SuperAgent}
+}
+\usepackage{needspace}
+\usepackage{dblfloatfix}
+\usepackage{balance}
+
+% Restrained HKUST palette
+\definecolor{hkustnavy}{HTML}{003366}
+\definecolor{hkustgray}{HTML}{F0F0F0}
+\definecolor{hkustrule}{HTML}{334155}
+\definecolor{hkustmuted}{HTML}{475569}
+
+% Paragraph & typography tuning for clean two-column Times New Roman
+\linespread{1.10}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4.2pt}
+\setlength{\emergencystretch}{2.5em}
+\hyphenpenalty=150
+\exhyphenpenalty=150
+\widowpenalty=10000
+\clubpenalty=10000
+\raggedbottom
+
+% Heading styles (Times New Roman Bold, HKUST hierarchy; \raggedright avoids hyphenated headings)
+\titleformat{\section}
+  {\normalfont\fontsize{13}{16}\selectfont\bfseries\color{black}\raggedright}
+  {\thesection.}{0.45em}{}
+\titlespacing*{\section}{0pt}{11pt plus 3pt minus 2pt}{4.5pt plus 1pt}
+
+\titleformat{\subsection}
+  {\normalfont\fontsize{11}{13.5}\selectfont\bfseries\color{black}\raggedright}
+  {\thesubsection}{0.45em}{}
+\titlespacing*{\subsection}{0pt}{8pt plus 2pt minus 1pt}{3pt plus 1pt}
+
+\titleformat{\subsubsection}
+  {\normalfont\fontsize{10}{12.5}\selectfont\bfseries\itshape\color{black}\raggedright}
+  {\thesubsubsection}{0.45em}{}
+\titlespacing*{\subsubsection}{0pt}{6pt plus 1pt minus 1pt}{2pt}
+
+% Prevent float pileups & float-only overflow pages in two-column layout
+\setcounter{dbltopnumber}{1}
+\renewcommand{\dbltopfraction}{0.66}
+\renewcommand{\topfraction}{0.66}
+\renewcommand{\bottomfraction}{0.45}
+\renewcommand{\textfraction}{0.18}
+\renewcommand{\dblfloatpagefraction}{0.75}
+\setlength{\dbltextfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\dblfloatsep}{10pt plus 2pt minus 2pt}
+
+% Captions: centered 9.5pt, 11.8pt leading (matches HKUST visual spec)
+\DeclareCaptionFont{hkustcap}{\fontsize{9.5}{11.8}\selectfont}
+\captionsetup{
+  font=hkustcap,
+  labelfont=bf,
+  justification=centering,
+  singlelinecheck=false,
+  skip=5pt
+}
+
+% Running headers: 9.5pt Times New Roman, short title left, page right, 0.4pt black rule
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\fontsize{9.5}{11.5}\selectfont COVE: Autonomous Cross-Modal ML}
+\fancyhead[R]{\fontsize{9.5}{11.5}\selectfont \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \fancyhead[L]{\fontsize{9.5}{11.5}\selectfont COVE: Autonomous Cross-Modal ML}
+  \fancyhead[R]{\fontsize{9.5}{11.5}\selectfont \thepage}
+  \renewcommand{\headrulewidth}{0.4pt}
+  \renewcommand{\footrulewidth}{0pt}
+}
+\fancypagestyle{tocpage}{
+  \fancyhf{}
+  \fancyhead[L]{\fontsize{9.5}{11.5}\selectfont COVE: Autonomous Cross-Modal ML}
+  \fancyhead[R]{\fontsize{9.5}{11.5}\selectfont \thepage}
+  \renewcommand{\headrulewidth}{0.4pt}
+  \renewcommand{\footrulewidth}{0pt}
+}
+
+% Table helpers: pale gray #f0f0f0 headers, thin horizontal rules, zero vertical grids
+\newcommand{\hdrrow}{\rowcolor{hkustgray}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+% Safe breakable inline monospace macro (breaks cleanly at _, /, ., :, = and internal hyphens, never splitting --)
+\ExplSyntaxOn
+\NewDocumentCommand{\code}{m}{
+  {\ttfamily
+   \tl_set:Nx \l_tmpa_tl { \tl_to_str:n {#1} }
+   \regex_replace_all:nnN { ([_/:=]) } { \1 \c{allowbreak} } \l_tmpa_tl
+   \regex_replace_all:nnN { ([A-Za-z_])\. } { \1 \. \c{allowbreak} } \l_tmpa_tl
+   \regex_replace_all:nnN { ([A-Za-z0-9])\-([A-Za-z0-9]) } { \1 \- \c{allowbreak} \2 } \l_tmpa_tl
+   \tl_use:N \l_tmpa_tl
+  }
+}
+\ExplSyntaxOff
+\newcommand{\cny}{\textyen}
+
+% Clean compact lists
+\setlist[itemize]{leftmargin=1.25em, itemsep=2.2pt, topsep=2.5pt, parsep=0pt}
+\setlist[enumerate]{leftmargin=1.45em, itemsep=2.2pt, topsep=2.5pt, parsep=0pt}
+
+% TOC formatting (clean academic style with leader spacing)
+\renewcommand{\contentsname}{Table of Contents}
+\titlecontents{section}[1.8em]{\addvspace{4pt}\bfseries\fontsize{10.5}{13}\selectfont}{\contentslabel{1.8em}}{\hspace*{-1.8em}}{\hspace{0.35em}\titlerule*[0.6pc]{.}\contentspage}
+\titlecontents{subsection}[3.6em]{\fontsize{9.8}{12.2}\selectfont}{\contentslabel{2.2em}}{\hspace*{-2.2em}}{\hspace{0.35em}\titlerule*[0.6pc]{.}\contentspage}
+
+\begin{document}
+
+% =============================================================================
+% COVER PAGE (Independent, Unnumbered, HKUST Visual Specification)
+% =============================================================================
+\onecolumn
+\thispagestyle{empty}
+\begin{center}
+  \vspace*{0.7cm}
+  \includegraphics[width=7.8cm]{assets/hkust_logo.png}
+
+  \vspace{1.25cm}
+  {\fontsize{20.5}{25.5}\selectfont\bfseries COVE: Autonomous Cross-Modal ML\\
+  via Complementarity-Driven Tree Search\\
+  \& Two-Half Verification\par}
+
+  \vspace{0.45cm}
+  {\fontsize{11.5}{15.5}\selectfont\itshape\color{hkustmuted}
+  Contract-Verified Zero-Leakage Sandboxing, Contrastive Hybrid Memory,\\
+  and Budget-Bound Autonomous Discovery Under Strict Token Accounting\par}
+
+  \vspace{1.15cm}
+  {\fontsize{13}{17}\selectfont AIAA 3102\par}
+  \vspace{0.18cm}
+  {\fontsize{13}{17}\selectfont Final Project: General Algorithm SuperAgent\par}
+
+  \vspace{0.85cm}
+  {\fontsize{11.5}{15}\selectfont December 2, 2026\par}
+
+  \vspace{1.25cm}
+  \begin{tabular}{@{} L{3.1cm} L{9.6cm} @{}}
+    {\fontsize{10.8}{14}\selectfont Authors:} &
+    {\fontsize{10.8}{14}\selectfont Yuming Zhang, Hongbo Huang, Zhenggang Xia} \\[-2pt]
+    & \rule{9.6cm}{0.5pt} \\[10pt]
+    {\fontsize{10.8}{14}\selectfont Group:} &
+    {\fontsize{10.8}{14}\selectfont Group hxz} \\[-2pt]
+    & \rule{9.6cm}{0.5pt} \\[10pt]
+    {\fontsize{10.8}{14}\selectfont Hardware \& LLM:} &
+    {\fontsize{10.5}{13.5}\selectfont 4$\times$ NVIDIA RTX 4090 \textperiodcentered{} \code{deepseek-v4.1-flash} ($\le$\cny{}20/task)} \\[-2pt]
+    & \rule{9.6cm}{0.5pt} \\
+  \end{tabular}
+\end{center}
+\vfill
+\begin{center}
+  {\fontsize{9}{11.5}\selectfont\color{hkustmuted}
+  All released-task results, execution logs, frozen model weights, and \code{--predict-only} verification records are archived\\
+  reproducibly in \code{AIAA3102_SuperAgent_4090_Backup_20261202} under strict zero-leakage isolation.}
+\end{center}
+\clearpage
+
+% =============================================================================
+% TABLE OF CONTENTS PAGE (Roman Numeral i, Single-Column)
+% =============================================================================
+\pagenumbering{roman}
+\thispagestyle{tocpage}
+\vspace*{0.2cm}
+{\fontsize{14}{17}\selectfont\bfseries Table of Contents\par}
+\vspace{0.25cm}
+\hrule height 0.5pt
+\vspace{0.35cm}
+\makeatletter
+\@starttoc{toc}
+\makeatother
+
+\vspace{0.9cm}
+\hrule height 0.4pt
+\vspace{0.4cm}
+{\fontsize{10}{13}\selectfont\bfseries Artifact \& Reproducibility Summary\par}
+\vspace{0.2cm}
+\begingroup
+\fontsize{9.2}{11.5}\selectfont
+\begin{tabularx}{\textwidth}{@{} L{3.6cm} Y @{}}
+\toprule[0.8pt]
+\hdrrow \textbf{Item} & \textbf{Verified Value in Frozen 4090 Submission Backup} \\
+\midrule[0.4pt]
+Frozen Codebase & \code{Super_agent_core} \code{main} (\code{aeea333}) + \code{local_changes.patch}; unified entry \code{adapter/scripts/course_ui.sh} \\
+Automated Regression & \code{401 passed, 1 skipped, 0 failed} (full non-LLM core pytest suite) \\
+\code{headlines_ctr_clean} & Run 20261202-114443: \textbf{82.13\%} Val / \textbf{77.54\%} Sealed Test (2506/3232), \textbf{\cny{}16.1166}, \code{--predict-only} exact \\
+\code{in_vehicle_coupon_rec.} & Run 20261202-162404: \textbf{77.59\%} Val / \textbf{77.26\%} Sealed Test (1960/2537), \textbf{\cny{}17.4033}, \code{--predict-only} exact \\
+Cross-Agent Validation & \#1 on Porto Seguro Tabular (0.6224 AUC vs.\ AutoGluon 1.4.0, Pi Agent, Claude Code, MLEvolve); 95.47\% on Intel Image Vision; 1.9$\times$ throughput vs.\ MLEvolve on 1h Airline \\
+\bottomrule[0.8pt]
+\end{tabularx}
+\endgroup
+
+\clearpage
+
+% =============================================================================
+% BODY START (Page 1, Two-Column Academic Research Paper)
+% =============================================================================
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+\twocolumn[
+\begin{@twocolumnfalse}
+  \begin{center}
+    {\fontsize{15.5}{19.5}\selectfont\bfseries COVE: Autonomous Cross-Modal ML via\\Complementarity-Driven Tree Search \& Two-Half Verification\par}
+    \vspace{0.3cm}
+    {\fontsize{10.5}{13}\selectfont Yuming Zhang,\quad Hongbo Huang,\quad Zhenggang Xia\par}
+    \vspace{0.1cm}
+    {\fontsize{9.5}{12}\selectfont\color{hkustmuted} AIAA 3102 Final Project \textperiodcentered{} The Hong Kong University of Science and Technology (Guangzhou)\par}
+  \end{center}
+  \vspace{0.25cm}
+  \hrule height 0.5pt
+  \vspace{0.25cm}
+  \noindent{\fontsize{10}{12.5}\selectfont\bfseries Abstract. }%
+  {\fontsize{9.6}{12.1}\selectfont
+  Autonomous machine learning agents driven by large language models (LLMs) frequently fail in realistic engineering settings due to validation-to-test leakage, greedy branch collapse, script-timeout spirals, runaway thinking-token expenditure, and unvalidated ensembling over near-duplicate candidates. We present \textbf{COVE} (implemented in our \code{SuperAgent} framework), a general, task-agnostic autonomous ML engineering system built around three principles: (i) a strict two-layer \code{Adapter}--\code{Core 1.1} contract enforcing physical test-label isolation, \code{bubblewrap} GPU sandboxing, and zero-Core offline replay; (ii) an adaptive value-density evolutionary tree search (\code{AdaptiveController}) combining complementarity-aware node admission, dual-regime UCT$\leftrightarrow$Elite scheduling, six LLM operators plus zero-LLM checkpoint promotion, AST-scoped patching, and contrastive hybrid memory (\code{Qwen3-Embedding-0.6B} + CamelCase/CJK BM25 fused via RRF); and (iii) modality-agnostic \code{PredSignature} clone deduplication paired with a deterministic \code{stratified_halves} out-of-sample ensembling gate. Evaluated completely autonomously from a single frozen codebase under the strict AIAA~3102 undiscounted budget cap (\cny{}20/task at \cny{}1.0/\cny{}1.0/\cny{}4.0 per 1M tokens, zero cache discount), COVE achieves \textbf{77.54\%} sealed test accuracy (2506/3232, \cny{}16.12) on \code{headlines_ctr_clean} via an autonomously discovered five-member heterogeneous \code{DeBERTa-v3-base} Siamese+CrossEncoder ensemble, and \textbf{77.26\%} sealed test accuracy (1960/2537, \cny{}17.40) on \code{in_vehicle_coupon_recommendation} via a rescued root branch combining differentiable oblivious trees (\code{CouponNODE}) with multi-seed LightGBM—both passing 100\% byte-exact \code{--predict-only} verification. Across controlled five-agent cross-modality benchmarks (Porto Seguro, Intel Image, 1h Airline), COVE ranks \#1 on imbalanced tabular ROC-AUC (0.6224), outperforms AutoGluon~1.4.0 and MLEvolve on 6-class vision (95.47\%), and delivers 1.9$\times$ higher search throughput than MLEvolve under identical hardware and LLM budgets.\par}
+  \vspace{0.25cm}
+  \hrule height 0.5pt
+  \vspace{0.45cm}
+\end{@twocolumnfalse}
+]
+
+% =============================================================================
+\section{Introduction}
+% =============================================================================
+
+Autonomous machine learning engineering (AutoMLE) asks an agent to transform a raw task description and labeled development split into a runnable, generalizing predictive model without human intervention. While frontier LLMs write plausible modeling scripts in single-shot prompts, real-world autonomous discovery across tabular, text, and vision modalities exposes four recurring structural failure modes:
+
+\begin{enumerate}
+  \item \textbf{Leakage and validation snooping:} Pre-split feature scaling, target-encoding contamination, or tuning ensemble weights directly on the selection split inflates local validation metrics while degrading sealed test accuracy~\cite{kaufman2012leakage,cawley2010overfitting}.
+  \item \textbf{Greedy branch collapse:} Parallel LLM workers seeded without explicit diversity converge onto identical baseline templates (e.g., default LightGBM or TF-IDF), wasting budget on shallow hyperparameter perturbations while leaving stronger model families unexplored.
+  \item \textbf{Execution fragility and timeout spirals:} Naive quantile timeout heuristics anchored to early 15\,s drafts prematurely kill deeper neural or multi-fold tree runs, triggering cascading repair loops; similarly, unpruned PyTorch checkpoints, \code{transformers>=5} \code{float16} weight defaults, and Linux sandbox omissions silently derail long runs.
+  \item \textbf{Unconstrained token spend and clone-polluted ensembles:} Reasoning-enabled models expend 50--80\% of output tokens in hidden chain-of-thought even on mechanical code edits, while ranking top-$K$ candidates solely by scalar validation score admits prediction-identical clones into final ensembles.
+\end{enumerate}
+
+\paragraph{Problem Formulation.}
+Given a task package $\mathcal{P} = (d, \mathcal{D}_{\text{train}}, \mathcal{D}_{\text{val}}, X_{\text{test}}, \tau, B_{\text{CNY}}, B_{\text{time}})$ consisting of specification text $d$, labeled development splits, unlabeled test features $X_{\text{test}}$, submission schema $\tau$, undiscounted token budget $B_{\text{CNY}} \le \text{\cny{}}20.00$, and wall-clock limit $B_{\text{time}}$, COVE solves the constrained program-synthesis optimization:
+\begin{equation}
+\begin{aligned}
+  \max_{f \in \mathcal{F}_{\text{run}}} \quad & S_{\text{test}}\!\big(f(X_{\text{test}})\big) \\
+  \text{s.t.} \quad & f \text{ reads only } (\mathcal{D}_{\text{train}}, \mathcal{D}_{\text{val}}, X_{\text{test}}), \\
+  & C_{\text{1/1/4}}(\mathcal{H}_f) \le B_{\text{CNY}}, \quad T(\mathcal{H}_f) \le B_{\text{time}}, \\
+  & \text{Replay}_{\text{predict-only}}\!\big(f, \theta_f, X_{\text{test}}\big) \equiv \hat{Y}_{\text{frozen}},
+\end{aligned}
+\label{eq:problem}
+\end{equation}
+where $\mathcal{H}_f$ is the complete audit log of LLM calls across frontend parsing and core search, $C_{\text{1/1/4}}$ computes undiscounted cost without cache discounts, and $S_{\text{test}}$ is evaluated exactly once post-freeze against physically isolated ground-truth labels.
+
+\paragraph{Contributions.}
+Rather than hand-crafting dataset-specific heuristics, COVE (engineered in our modular \code{SuperAgent} platform) treats autonomous modeling as \emph{complementarity-driven, contract-verified evolutionary tree search in code space}. Our core contributions are:
+\begin{itemize}
+  \item \textbf{Two-Layer Zero-Leakage Architecture (\S\ref{sec:arch}):} Strict physical separation between \code{Course Adapter} and \code{SuperAgent Core 1.1} over a filesystem-only contract, backed by 4-point isolation audits, \code{bubblewrap} GPU sandboxing, pre-send SQLite budget enforcement, and zero-Core offline replay (\code{course/back/core11.py}).
+  \item \textbf{Value-Density Evolutionary Search \& Contrastive Memory (\S\ref{sec:search}):} An \code{AdaptiveController} unifying complementarity-aware merit, UCT$\leftrightarrow$Elite annealing, smooth $[0.75, 1.5]$ step rewards, six LLM operators plus zero-LLM checkpoint promotion, AST-scoped patching, and local \code{Qwen3-Embedding-0.6B} + CamelCase/CJK BM25 RRF memory.
+  \item \textbf{Clone-Deduplicated Stratified Two-Half Ensembling (\S\ref{sec:ensemble}):} Modality-agnostic \code{PredSignature} deduplication in both leaderboard tracking and finalization, coupled with deterministic \code{stratified_halves} cross-verification that guarantees zero-harm single-model fallback.
+  \item \textbf{Telemetry-Driven Systems Hardening \& Comprehensive Evaluation (\S\ref{sec:fixes}--\S\ref{sec:budget}):} Six task-agnostic engineering fixes distilled from real failure logs (401/401 offline core tests), verified end-to-end on both official released tasks (\cny{}16.12 and \cny{}17.40) and across five competing agents (\code{AutoGluon 1.4.0}, \code{Pi Agent}, \code{Claude Code}, \code{MLEvolve}) spanning tabular, text, and vision benchmarks.
+\end{itemize}
+
+% =============================================================================
+\section{System Architecture \& Contract Isolation}
+\label{sec:arch}
+% =============================================================================
+
+\begin{figure*}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures/arch_system.png}
+  \caption{Two-layer \code{Adapter}--\code{Core 1.1} architecture of SuperAgent. Layer~1A parses heterogeneous inputs and enforces a physical firewall keeping \code{private/test_labels.csv} outside the Core workspace. Layer~2 (\code{Core 1.1}) executes parallel GPU evolutionary search inside \code{bubblewrap} sandboxes under a pre-send SQLite budget ledger. Layer~1B performs zero-Core \code{--predict-only} replay, strict \cny{}1/\cny{}1/\cny{}4 token accounting, and one-shot sealed test evaluation.}
+  \label{fig:arch_system}
+\end{figure*}
+
+As illustrated in Figure~\ref{fig:arch_system}, SuperAgent enforces an architectural boundary between benchmark governance (\code{adapter/superagent_adapter/}, Adapter~v0.3.1) and autonomous modeling (\code{core/superagent/}, Core~1.1). Core~1.1 contains zero dataset names, competition IDs, or task-specific branches; every task enters through a unified CLI entry point (\code{adapter/scripts/course_ui.sh}).
+
+\subsection{Input Contract and Physical Zero-Leakage Firewall}
+Upon receiving a raw task folder (whether CSV text pairs or NumPy \code{.npy} feature arrays), the frontend executes a single structured LLM call (\code{course_spec_writer}, costing \cny{}0.0018--\cny{}0.0032) to normalize file schemas into \code{spec.json}, then builds two physically disjoint directories:
+\begin{itemize}
+  \item \textbf{Public \code{task/} directory:} Contains \code{description.md} and read-only \code{data/} CSV files (\code{train.csv}, \code{val.csv}, \code{test.csv}, \code{sample_predictions.csv}) with all test labels stripped.
+  \item \textbf{Sealed \code{private/} directory:} Holds \code{test_labels.csv} outside \code{task/} and is never mounted inside any Core execution sandbox.
+\end{itemize}
+Before launching Core, \code{prepare} runs four automated isolation checks (matching MLE-bench protocols~\cite{chan2024mlebench}): (1) no file in \code{task/} shares content hashes with \code{private/}; (2) no filename collides with private label files; (3) \code{test.csv} excludes the target column; and (4) no public CSV contains both target labels and all test IDs. All input files are locked via SHA-256 manifests recorded in \code{preflight.json} and \code{outcome.json}.
+
+\subsection{Sandboxed Parallel GPU Execution and Hard Checks}
+SuperAgent runs \code{parallel=4} concurrent worker threads mapped to \code{num_gpus=4} RTX~4090 GPUs (\code{num_cpus=32}) via \code{isolation.py} (\code{Bubblewrap}). Each candidate script executes inside an unprivileged Linux namespace with read-only binds for \code{task/data}, \code{/sys}, \code{/dev/nvidia[0-9]*}, offline HuggingFace/PyTorch caches, and the Python virtual environment symlink chain, with network access disabled.
+
+Before full training, every candidate script must pass a mandatory \textbf{200-row smoke gate} (\code{SUPERAGENT_SMOKE=1}, 180\,s timeout) executing the complete load$\rightarrow$train$\rightarrow$predict$\rightarrow$save pipeline on a miniature slice. On our two frozen course runs, this smoke pre-filter intercepted \textbf{21} failing scripts on \code{headlines_ctr_clean} and \textbf{11} on \code{in_vehicle_coupon_recommendation} within seconds, saving GPU-hours of doomed runs. Every script finishing full execution must then clear \textbf{five hard assessment checks} in \code{assessment.py}: (1) exact \code{VALIDATION_SCORE:} stdout marker (\code{no_score}); (2) column names, row count, ID alignment, and null checks on \code{predictions.csv} (\code{format_error}); (3) non-degenerate prediction distribution preventing $>95\%$ constant collapse (\code{content_error}); (4) metric direction and non-zero sanity (\code{direction_mismatch}/\code{zero_score}); and (5) automated LLM leakage audit triggered whenever a score exceeds $0.999$, drops below $10^{-6}$, or jumps by $\ge 20\%$ over the incumbent (\code{data_leak}).
+
+\subsection{Pre-Send Budget Ledger and Offline Replay}
+All LLM requests flow through a streaming Server-Sent Events (SSE) gateway (\code{llm/gateway.py}, \code{llm/async_transport.py}) coupled to an atomic SQLite ledger (\code{operations.sqlite}). Under \code{core/configs/course_final_19cny_amr.yaml}, both \code{generation} and \code{judgement} models run \code{deepseek-v4.1-flash} with strict undiscounted course pricing (\cny{}1.0/1M input, \cny{}1.0/1M cached input, \cny{}4.0/1M output including reasoning tokens), \code{cost_cap.limit = 20.0}, \code{warn_fraction = 0.95} (\cny{}19.00 soft wind-down), and \code{stop_on_warning = true}.
+
+After Core halts and freezes \code{final/}, Layer~1B (\code{course/back/core11.py}) validates reproducibility with \emph{zero imports from \code{core/superagent/}}: it independently re-executes \code{combine.py} and invokes every winning member's \code{solution.py --predict-only} against frozen weights in \code{artifacts/}, verifying byte-exact SHA-256 identity with \code{final/predictions.csv} before performing a single sealed evaluation against \code{private/test_labels.csv} (\code{selected_before_scoring: true}).
+
+% =============================================================================
+\section{Evolutionary Tree Search, Memory \& Ensembling}
+\label{sec:search}
+% =============================================================================
+
+\begin{figure*}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures/arch_evolution_loop.png}
+  \caption{Closed-loop autonomous search cycle in SuperAgent Core~1.1. Orthogonal root drafts establish diverse branches; \code{AdaptiveController} ranks competing offers by complementarity-weighted value density under budget pressure; six LLM operators plus zero-LLM \code{promote} generate scoped patches informed by contrastive RRF memory; and \code{PredSignature} deduplication plus \code{stratified_halves} cross-verification guard final delivery.}
+  \label{fig:arch_evolution}
+\end{figure*}
+
+SuperAgent represents solution discovery as a rooted search tree $\mathcal{T} = (V, E)$ partitioned into orthogonal branches (Figure~\ref{fig:arch_evolution}), combining AIDE-style code-space exploration~\cite{jiang2025aide} with explicit cross-branch operators, complementarity-aware scheduling, and formal concurrency safety.
+
+\subsection{Orthogonal Seeding and Dual-Regime Tree Selection}
+At startup, the root dispatches up to \code{max_drafts = 5} orthogonal branches using a three-stage structured synthesis pipeline (\code{data_prep} $\rightarrow$ \code{model_def} $\rightarrow$ \code{train_eval} $\rightarrow$ \code{draft_integrator}) grounded in an offline modality-filtered catalog (\code{resources/method_catalog.yaml}, 18 curated entries with explicit pitfalls). Separating data preparation, architecture definition, and training establishes clean Python symbol boundaries for subsequent targeted refinement~\cite{chen2025mlestar}.
+
+Tree traversal (\code{selection.py}) anneals smoothly between global UCT exploration (\code{tree_walk}) and branch-diversified elite exploitation (\code{elite_pick}) via progress $p \in [0, 1]$:
+\begin{equation}
+  w_{\text{exp}}(p) =
+  \begin{cases}
+    1.0, & p < 0.5, \\
+    1.0 - 0.8\,\dfrac{p - 0.5}{0.2}, & 0.5 \le p < 0.7, \\
+    0.2, & p \ge 0.7.
+  \end{cases}
+\label{eq:explore}
+\end{equation}
+Along \code{tree_walk}, child $c$ of parent $u$ is selected by UCT~\cite{kocsis2006uct} with piecewise-decaying exploration constant $c(t)$:
+\begin{equation}
+\begin{aligned}
+  \text{UCB}(c) &= \frac{R_c}{N_c} + c(t)\sqrt{\frac{\ln N_u}{N_c}}, \\
+  c(t) &= \max\!\big(0.5,\; 1.414 - 0.01(t - t_1)_+\big),
+\end{aligned}
+\label{eq:uct}
+\end{equation}
+with $t_1 = \min(\text{max\_drafts}\cdot \text{max\_ref}^2, \lfloor 0.3\,\text{max\_steps} \rfloor)$ and $c(t)=0.5$ beyond $t_2 = \lfloor 0.7\,\text{max\_steps}\rfloor$. On the exploitation path, \code{elite_candidates} caps candidates per branch (\code{early_k=5}, \code{per_branch=3} for $p<0.7$; \code{late_k=3}, \code{per_branch=2} for $p\ge 0.7$) and samples with inverse-rank weights $w_r \propto 1/r$, passing thread-local \code{Dispatch.via_elite} state to avoid shared-tree race conditions.
+
+To reward genuine architectural breakthroughs over $+10^{-4}$ micro-tuning, \code{chain.py:step_reward} backpropagates a smooth relative gain signal per evaluated node (letting $m = \max(|s_{\text{prev}}|, 0.05)$):
+\begin{equation}
+  r(n) =
+  \begin{cases}
+    -1.0, & \text{failed / invalid}, \\
+    +0.5, & \text{1st valid}, \\
+    0.0, & g < 10^{-4}, \\
+    \min(1.5, 0.75 + g/m), & g \ge 10^{-4},
+  \end{cases}
+\label{eq:reward}
+\end{equation}
+where $g$ is the direction-aware gain over the prior branch best $s_{\text{prev}}$. Concurrency safety is guaranteed by storing \code{no_gain_count} locally per node and filtering branch plateaus with \code{_after_best_finished} ($n.\text{created\_at} \ge b^*.\text{finished\_at}$) so in-flight parallel workers launched before a breakthrough never trigger false stagnation.
+
+\subsection{Adaptive Value-Density Admission and 6+1 Operators}
+In Core~1.1, \code{control/adaptive.py} (\code{AdaptiveController}) governs both operator admission and script timeouts. For every valid candidate node $n$ with validation rank $r_n$, child count $d_n$, and error-correction \textbf{complementarity} relative to the global incumbent $b^*$ (\code{assessment.py}):
+\begin{equation}
+  \text{comp}(n) = \frac{1}{|V|}\sum_{i \in V} \mathbb{I}\!\Big[\big(\hat{y}^{(b^*)}_i \neq y_i\big) \land \big(\hat{y}^{(n)}_i = y_i\big)\Big],
+\label{eq:comp}
+\end{equation}
+the controller computes an explicit merit and cost-adjusted value-density priority:
+\begin{align}
+  \text{merit}(n) &= 0.2 + \frac{1}{1 + 0.12\,r_n} + \frac{0.4}{1 + d_n} \nonumber \\
+                  &\quad + \min\!\big(0.5,\, \text{comp}(n)\big), \label{eq:merit} \\
+  \text{priority}(n, a) &= \frac{s(n, a)\cdot P_{\text{ok}}(a)}{\max(\widehat{t}_{\text{need}}, 1)\cdot \psi(a)}, \label{eq:priority}
+\end{align}
+where $s(n, a)$ is the operator-specific base score—$\text{merit}(n)$ for \code{promote}, $0.85\,\text{merit}(n)$ for \code{retrospect}, $0.70\,\text{merit}(n)$ for \code{borrow}, $\text{merit}(n)/(1 + d_n)$ for \code{refine}, $0.7/(1 + \text{drafts})$ for \code{draft}, $1.3$ for \code{synthesis}, and $1.15$ (unrecovered root branch) or $0.45$ (standard) for \code{repair}—and $\psi(a) = 1 + \widehat{f}(a)/\max(B_{\text{rem}}, 10^{-9})$ captures budget pressure. Here $P_{\text{ok}}(a) = (1 + k_{\text{ok}})/(2 + k)$ is the Laplace-smoothed operator success rate over the last 20 trials, $\widehat{t}_{\text{need}}$ is the censored-aware duration estimate, $\widehat{f}(a) = q_{0.8}(\text{fee}_a)$ is the 80th-percentile historical node fee (strictly $0$ for zero-LLM \code{promote}), and $B_{\text{rem}}$ is the remaining ledger balance. Including $\min(0.5, \text{comp}(n))$ prevents all four GPUs from collapsing onto one homogeneous branch, preserving diverse candidates for both single-model breakthroughs and ensembling.
+
+\paragraph{Decoupled Slot-Scaled Timeout Ceiling.}
+To eliminate premature kills of multi-fold neural or GBDT training, \code{AdaptiveController.script_timeout} decouples expected duration $\widehat{t}_{\text{exec}}$ from the hard kill ceiling using remaining usable time $T_{\text{use}}$, worker parallelism $P$, and remaining target nodes $N_{\text{rem}}$:
+\begin{equation}
+\begin{aligned}
+  s_{\text{slot}} &= \frac{T_{\text{use}} P}{N_{\text{rem}}}, \\
+  f_{\text{dyn}} &= \min\!\big(0.5 T_{\text{use}},\, \max(T_{\min},\, 0.75\, s_{\text{slot}})\big), \\
+  T_{\text{kill}} &= \min\!\big(T_{\text{use}},\, T_{\max},\, \max(f_{\text{dyn}},\, 2.5\,\widehat{t}_{\text{exec}})\big).
+\end{aligned}
+\label{eq:timeout}
+\end{equation}
+
+\paragraph{Six LLM Operators + Zero-LLM Promotion.}
+SuperAgent exposes six explicit, auditable LLM operators—\code{draft} (orthogonal root creation), \code{refine} (targeted incremental improvement), \code{repair} (error-driven debugging), \code{retrospect} (trajectory-level verbal reflection~\cite{shinn2023reflexion} on branch plateaus), \code{borrow} (cross-branch technique grafting, unlocked from \code{start_fraction=0.0}), and \code{synthesis} (root-level multi-branch recombination, unlocked over \code{window=[0.0, 1.0]})—alongside zero-LLM \code{promote}, which resumes verified training checkpoints to deeper epochs with cryptographic optimizer-progress checks (\code{ContinuationError} if no weights/steps advance).
+
+\subsection{Contrastive Hybrid Memory and AST-Scoped Patching}
+Every completed experiment is indexed in \code{ExperienceStore} (\code{experience.py}) with a ternary effect label $e \in \{+1, 0, -1\}$ inspired by ExpeL~\cite{zhao2024expel}. Retrieval combines two complementary channels without GPU contention or external API cost:
+\begin{itemize}
+  \item \textbf{Dense semantic channel:} Local CPU \code{Qwen/Qwen3-Embedding-0.6B} (1024-d cosine similarity, threshold $\ge 0.35$; gracefully falls back to sparse-only if unavailable).
+  \item \textbf{Sparse lexical channel:} Okapi BM25 ($k_1 = 1.5, b = 0.75$)~\cite{robertson2009bm25} enhanced with CamelCase splitting (indexing \code{StratifiedKFold} as both full identifier and sub-tokens) and CJK tokenization for exact library/exception recall.
+\end{itemize}
+Both rankings are combined via Reciprocal Rank Fusion~\cite{cormack2009rrf}:
+\begin{equation}
+  \text{RRF}(i) = \frac{0.5}{60 + r_{\text{kw}}(i)} + \frac{0.5}{60 + r_{\text{vec}}(i)}.
+\label{eq:rrf}
+\end{equation}
+During planning, SuperAgent injects Top-2 positive ($+1$) gains and Top-2 negative ($-1$) failures (prioritizing direct failed children of the current node), while \code{repair} queries past successful fixes by traceback text. Code updates use \textbf{AST-scoped \code{SEARCH/REPLACE} patching} with three-tier matching (empty append, exact match, indentation-tolerant shifted match), constraining edits to planned target symbols plus top-level imports so \code{patch_coder} cannot accidentally alter the validation split contract.
+
+\subsection{PredSignature Deduplication and Stratified Two-Half Gate}
+\label{sec:ensemble}
+During both leaderboard maintenance (\code{bookkeeping.py:compute_top}) and final model selection (\code{final.py:_choose}), SuperAgent enforces \textbf{modality-agnostic validation-prediction deduplication} via \code{PredSignature} (\code{metrics.py}). Two nodes sharing at least \code{DEDUP_MIN_ROWS=20} rows and \code{DEDUP_MIN_OVERLAP=0.90} ID overlap are declared prediction clones whenever:
+\begin{itemize}
+  \item \emph{Discrete classification:} hard-label agreement $\ge 0.995$ (\code{DEDUP_LABEL_AGREE}), and if probability sidecars (\code{val_probabilities.csv}) exist on both, mean absolute probability difference $< 0.005$ (\code{DEDUP_PROB_MAD});
+  \item \emph{Continuous / probability outputs:} $\text{MAD}(\hat{p}_a, \hat{p}_b) \le 10^{-3} \cdot \max(\sigma_a, \sigma_b)$ (\code{DEDUP_NUMERIC_REL_MAD}).
+\end{itemize}
+Only the higher-ranked node survives, preventing identical descendants from consuming top-$K$ artifact retention slots or masquerading as ensemble diversity.
+
+Finalization (\code{final.py}) first automatically identifies the task metric from a 26-metric library by reproducing candidate scripts' reported validation scores within $\max(10^{-4}, 1\%|s|)$ (disambiguated by task hint and exact $10^{-4}$ hits). It then partitions shared validation IDs into two deterministic, class-stratified disjoint halves $H_A, H_B$ (\code{stratified_halves} using MD5 row sorting within each label stratum). Every ensemble candidate (\code{top2}, \code{top3}, \code{top4}, \code{top6} with equal label weights, and Caruana greedy selection~\cite{caruana2004ensemble} with $+2$ paired discrete steps) fits weights on $H_A$ and scores out-of-sample on $H_B$, then swaps $(H_B \rightarrow H_A)$. An ensemble is accepted \textbf{if and only if it beats the best single solution on both halves} by $\Delta\text{metric} \ge 10^{-4}$ (or ties on metric while reducing calibrated \code{log_loss} by $>0.001$); otherwise SuperAgent triggers a \emph{Zero-Harm Fallback} to the single strongest verified model.
+
+% =============================================================================
+\section{Iterative Systems Engineering: Six Root-Cause Fixes}
+\label{sec:fixes}
+% =============================================================================
+
+\begin{table*}[t!]
+  \centering
+  \caption{Six general, task-agnostic engineering failures diagnosed from real 4090 telemetry and resolved prior to the frozen 2026-12-02 runs. Every patch is regression-tested in \code{core/tests/test_course_run_fixes.py} (\code{401 passed, 1 skipped, 0 failed}).}
+  \label{tab:six_fixes}
+  \begingroup
+  \fontsize{8.4}{10.5}\selectfont
+  \begin{tabularx}{\textwidth}{@{} L{0.4cm} L{2.8cm} L{4.0cm} L{4.6cm} Y @{}}
+    \toprule[0.8pt]
+    \hdrrow \textbf{\#} & \textbf{Failure Mode} & \textbf{Primary Log Evidence} & \textbf{General Codebase Fix (\code{git diff})} & \textbf{Verified Impact} \\
+    \midrule[0.4pt]
+    1 & Unpruned \code{checkpoints/} disk exhaustion & \code{20261130-001115}: 27 disk-full node crashes on \code{headlines} (23 \code{PytorchStreamWriter}, 15 SQLite disk-full, 2 \code{ENOSPC}), 1 on \code{coupon} & \code{bookkeeping.py:apply_retention}: prune failed checkpoints immediately; retain only top-$K$, active leases, and \code{pending_children>0}; reset \code{can_continue=False} & Zero disk-exhaustion crashes across all 2026-12-02 runs; safe bounded storage \\
+    \addlinespace[3pt]
+    2 & \code{transformers>=5} fp16 \& silent TF-IDF fallback & \code{transformers>=5} hosts (e.g.\ \code{3090}) load fp16 DeBERTa weights by default; \code{20261201-010544} hit 25 silent TF-IDF fallbacks (74.38\% Test) & \code{prompts/blocks.py} \& \code{method_catalog.yaml}: enforce \code{.float()} after \code{from_pretrained()}, pure fp32 for DeBERTa-v3, forbid silent TF-IDF fallback & Zero dtype/fallback collapses in \code{20261202-114443}; unlocked \textbf{82.13\%} Val / \textbf{77.54\%} Test DeBERTa ensemble \\
+    \addlinespace[3pt]
+    3 & Starved failed root-draft hypotheses & Early \code{draft} crashes left promising branches unrecovered once any baseline succeeded & \code{control/adaptive.py}: raise unrecovered root-branch \code{repair} from tier 2$\rightarrow$1 and priority $0.45\rightarrow 1.15$ (\code{max_root_repairs=2}) & Directly rescued Branch~7 on \code{coupon} (\code{77b54987} $\rightarrow$ \code{212c70f0} $\rightarrow$ \textbf{\code{1797a7c4}}, winning model!) \\
+    \addlinespace[3pt]
+    4 & \code{bwrap} GPU \& \code{uv} venv isolation errors & Sandboxed CUDA/Python calls failed when \code{/sys}, GPU nodes, or \code{uv} symlink targets were unmounted & \code{isolation.py:Bubblewrap}: add \code{--ro-bind /sys /sys}, mount all \code{/dev/nvidia[0-9]*}, and recursively bind \code{sys.executable} symlink chain & 100\% clean sandboxed GPU preflight \& execution across all 8 RTX~4090 slices \\
+    \addlinespace[3pt]
+    5 & Compat endpoint thinking-off token leak & Non-official gateways ignored \texttt{thinking:\allowbreak\{type:disabled\}}, leaking reasoning tokens on mechanical roles & \code{llm/gateway.py} \& \code{async_transport.py}: emit \code{reasoning_effort="none"} and \code{chat_template_kwargs} \texttt{\{enable\_thinking:\allowbreak False\}} on compat hosts & Verified \textbf{0} reasoning tokens across all 535 core thinking-off calls with usage (313 \code{headlines}, 222 \code{coupon}) \\
+    \addlinespace[3pt]
+    6 & Prediction-clone top-$K$ / ensemble inflation & \code{20261130} (\code{e0d9924a}/\code{ed8f486d}) \& \code{20261202-012534} (\code{14de40c4}/\code{32bf8289}) had \code{agree=1.0000} clones in top-6 candidate pool (weighted in \code{012534} \code{top6} final) & \code{metrics.py:PredSignature}, \code{bookkeeping.py:compute_top}, \code{final.py:_choose}: modality-agnostic clone filter (\code{agree>=0.995}, \code{prob_MAD<0.005}, \code{rel_MAD<=1e-3}) & \textbf{0} near-clone pairs among all 6 finalists on both frozen runs; eliminated clone-inflated voting \\
+    \bottomrule[0.8pt]
+  \end{tabularx}
+  \endgroup
+\end{table*}
+
+Transitioning an autonomous ML system from controlled lab benchmarks to multi-hour unattended runs on neural NLP and tabular workloads exposed six concrete systems-level failure modes. Crucially, every patch was engineered to be \textbf{100\% task-agnostic}—targeting filesystem retention, dtype invariants, search scheduling, Linux namespaces, API protocol compatibility, and prediction-space geometry rather than any dataset artifact—and codified as permanent unit tests in \code{core/tests/test_course_run_fixes.py}. Table~\ref{tab:six_fixes} summarizes the progression from 20261130-001115 through 20261202-012534 to the final frozen runs (20261202-114443 and 20261202-162404).
+
+Two fixes merit deeper architectural emphasis:
+\begin{itemize}
+  \item \textbf{Root-draft recovery (\code{adaptive.py}):} Under default \code{max_repairs_per_node=1} and repair priority $0.45$, once any simple baseline (e.g., TF-IDF or shallow GBDT) succeeded, \code{AdaptiveController} starved failed high-capacity root drafts that crashed on a minor preprocessing bug. Boosting unrecovered generated root branches to priority $1.15$ (tier~1 in \code{rank_proposals}) with up to \code{max_root_repairs=2} attempts directly produced the winning lineage on \code{in_vehicle_coupon_recommendation}.
+  \item \textbf{Compat thinking-off hygiene (\code{gateway.py}):} Earlier TPU telemetry revealed that an OpenAI-compatible proxy ignored \texttt{thinking:\allowbreak \{type: "disabled"\}}, causing 97.4\% of \code{reviewer} output tokens ($393{,}445/403{,}993$) to bill as reasoning. Adding \code{_needs_compat_thinking_disable()} to emit both \code{reasoning_effort="none"} and \code{chat_template_kwargs=}\texttt{\{"enable\_thinking":\allowbreak False\}} reduced reasoning tokens to \textbf{literally zero} across all 535 core thinking-off calls with usage (313 \code{headlines}, 222 \code{coupon}; 537 including frontend \code{course_spec_writer}), covering \code{patch_coder}, \code{repair_coder}, \code{result_reader} (464 calls with usage), \code{desc_cleaner} (2 calls), and selective thinking-off \code{reviewer} calls (69 with usage; \code{reviewer} selectively enabled thinking on 47/83 \code{headlines} and 57/93 \code{coupon} calls). This kept total undiscounted costs below \cny{}17.50 while preserving full reasoning depth for \code{planner.structured} and \code{draft_writer}.
+\end{itemize}
+
+% =============================================================================
+\section{Experimental Evaluation: Official Released Tasks}
+\label{sec:released}
+% =============================================================================
+
+\begin{table*}[t!]
+  \centering
+  \caption{Official AIAA~3102 released-task results generated autonomously by the identical frozen 4090 SuperAgent codebase (\code{main aeea333} + \code{local_changes.patch}, \code{course_final_19cny_amr.yaml}). Costs follow strict Section~4 undiscounted \cny{}1.0/\cny{}1.0/\cny{}4.0 pricing (front + core).}
+  \label{tab:released_summary}
+  \begingroup
+  \fontsize{8.2}{10.2}\selectfont
+  \setlength{\tabcolsep}{3.2pt}
+  \begin{tabularx}{\textwidth}{@{} L{2.95cm} L{2.35cm} L{1.35cm} R{1.55cm} R{0.85cm} R{1.05cm} R{1.85cm} R{1.15cm} Y @{}}
+    \toprule[0.8pt]
+    \hdrrow \textbf{Task (Modality / Splits)} & \textbf{Run ID} & \textbf{Winner} & \textbf{OK / Tot (Br)} & \textbf{Time} & \textbf{Val Acc} & \textbf{Sealed Test Acc} & \textbf{1/1/4 Cost} & \textbf{Predict-Only} \\
+    \midrule[0.4pt]
+    \code{headlines_ctr_clean} (Text pairs: 8,301/940/3,232) & \code{20261202-114443} & \code{f21f77ad} (Br~5) & 81 / 125 (5) & 4.90\,h & 82.13\% & \textbf{77.54\%} (2506/3232) & \textbf{\cny{}16.12} & Verified exact (3232/3232) \\
+    \addlinespace[2.5pt]
+    \code{in_vehicle_coupon_rec.} (Tabular 21 mixed: 8,117/2,030/2,537) & \code{20261202-162404} & \code{1797a7c4} (Br~7) & 63 / 84 (5) & 1.96\,h & 77.59\% & \textbf{77.26\%} (1960/2537) & \textbf{\cny{}17.40} & Verified exact (2537/2537) \\
+    \bottomrule[0.8pt]
+  \end{tabularx}
+  \endgroup
+\end{table*}
+
+\begin{figure*}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig_released_evolution.pdf}
+  \caption{Real-log validation accuracy trajectories for both frozen released-task runs. Each marker denotes an evaluated valid node colored by operator; the navy step curve tracks incumbent validation accuracy; the dashed crimson line indicates post-freeze sealed test accuracy. On \code{headlines}, cross-branch \code{synthesis}, \code{borrow}, and \code{retrospect} drove a $+3.94$\,pp climb over the first strong draft; on \code{coupon}, rescuing a failed root draft via \code{repair} unlocked the overall winning Branch~7.}
+  \label{fig:released_evolution}
+\end{figure*}
+
+Both official AIAA~3102 released tasks were executed end-to-end with zero human intervention using 4$\times$ NVIDIA RTX~4090 GPUs, 32 CPUs, and 4 parallel workers per task (on our 8-GPU \code{4090} host) under \code{core/configs/course_final_19cny_amr.yaml}. Table~\ref{tab:released_summary} and Figure~\ref{fig:released_evolution} present the complete audited results from \code{AIAA3102_SuperAgent_4090_Backup_20261202}.
+
+\subsection{Task 1: Headlines Pairwise CTR}
+\textbf{Dataset \& Objective.} Binary pairwise text classification (\code{headlines_ctr_clean}) predicting whether \code{headline_A} achieved a higher click-through rate than \code{headline_B} in live A/B tests (8,301 train, 940 val, 3,232 sealed test pairs; metric: accuracy).
+
+\textbf{Autonomous Search Trajectory.} SuperAgent explored \textbf{125 nodes} (\textbf{81 valid}, 44 failed, 5 branches) in \textbf{4.90 hours} (17,625.5\,s), stopping cleanly on \code{no_deliverable_action} at \textbf{\cny{}16.1166}. Remarkably, the winning lineage directly exercises every major search mechanism in Core~1.1:
+\begin{enumerate}
+  \item Initial branches established baseline accuracies of 71.49\% (Branch~2 after \code{repair}), 75.32\% (Branch~3), and 78.19\% (Branch~1, \code{1dda6455}).
+  \item At step~15 (1,787.6\,s), global plateau recombination triggered \textbf{\code{synthesis}} (\code{f56eae1a}, creating Branch~5 from Branches~\code{[1, 3, 2]}), leaping to \textbf{79.47\%} with a shared-weight Siamese \code{DeBERTa-v3-base} Bradley--Terry scorer.
+  \item Following checkpoint \code{promote} (\code{32d7e452}), cross-branch \textbf{\code{borrow}} (\code{67109068}) reached \textbf{80.43\%}.
+  \item Three successive \textbf{\code{retrospect}} reflections (\code{2f2c18f6} $\rightarrow$ \code{a53eb07e} 81.06\% $\rightarrow$ \code{6c46a060} 81.91\%) autonomously diagnosed that homogeneous Siamese scorers hit a diversity ceiling and introduced an antisymmetric \code{CrossEncoderScorer} alongside the additive Siamese head.
+  \item Final \textbf{\code{refine}} (\code{f21f77ad}, step~109, 1,223.7\,s runtime) reached \textbf{82.13\%} validation accuracy and \textbf{77.54\%} sealed test accuracy (2506/3232).
+\end{enumerate}
+
+\textbf{Autonomously Discovered Architecture (\code{f21f77ad}).} The frozen \code{solution.py} (1,260 lines) trains a five-member heterogeneous pure-\code{float32} \code{microsoft/deberta-v3-base} ensemble: three additive Bradley--Terry Siamese scorers (\code{HeadlineScorer} combining DeBERTa embeddings, 17 handcrafted lexical/style features such as clickbait lexicons, punctuation ratios, and capitalization, plus a rank-8 \code{SkewBilinearHead}) and two antisymmetric \code{CrossEncoderScorer} models trained across diverse seeds (42, 43, 44, 142, 143) and dropout (0.20/0.25) using layer-wise LR decay, cosine warmup, and label smoothing ($\varepsilon=0.05$).
+
+\subsection{Task 2: In-Vehicle Coupon Recommendation}
+\textbf{Dataset \& Objective.} Binary tabular classification (\code{in_vehicle_coupon_recommendation}) over 21 mixed categorical, ordinal, binary, and numeric (\code{temperature}) driver, coupon, and context attributes stored as raw \code{C_*.npy} object arrays (8,117 train, 2,030 val, 2,537 sealed test rows; metric: accuracy).
+
+\textbf{Autonomous Search Trajectory.} SuperAgent explored \textbf{84 nodes} (\textbf{63 valid}, 21 failed, 5 branches) in \textbf{1.96 hours} (7,065.4\,s) at \textbf{\cny{}17.4033}. Early branches (Branches 1--3) climbed steadily to 77.14\% via gradient-boosted trees (\code{c016cb0b}, step~17). Crucially, root draft \code{77b54987} (Branch~7, proposing an orthogonal neural oblivious-tree substrate) crashed silently at initialization. Enabled by our root-draft repair boost (\S\ref{sec:fixes}), \textbf{\code{repair}} (\code{212c70f0}) rescued Branch~7 at 72.27\%. Subsequent \textbf{\code{refine}} (\code{99263c3d}, step~43) analyzed that pure differentiable trees underfit small tabular data and hybridized \code{CouponNODE} with LightGBM (77.24\%). Final \textbf{\code{refine}} (\code{1797a7c4}, step~46, 89.4\,s runtime) reached \textbf{77.59\%} validation accuracy and \textbf{77.26\%} sealed test accuracy (1960/2537).
+
+\textbf{Autonomously Discovered Architecture (\code{1797a7c4}).} The frozen script parses the 21 mixed raw attributes (\code{FREQ_MAP}, \code{TIME_HOUR}, \code{EXP_HOURS}, \code{AGE_NUM}, \code{EDU_NUM}, income midpoints, and venue-coupon alignment) into 61 engineered features (\code{n_features=61}), executing 5-fold \code{StratifiedKFold} cross-validation pairing a stacked differentiable oblivious decision tree network (\code{CouponNODE} with cosine-annealed feature temperature and linear skip connection) with a 3-member diverse LightGBM ensemble per fold (\code{feature_fraction} $\in \{0.7, 0.8, 0.9\}$, seeds 42/43/44). Both the neural-GBDT blend weight ($w = 0.50$) and decision threshold ($0.50$) are selected strictly on internal OOF training predictions (75.87\% OOF accuracy), never touching \code{val.csv}.
+
+\subsection{Zero-Harm Finalization and Iterative Progression}
+\begin{table*}[t!]
+  \centering
+  \caption{Iterative run progression on both released tasks from initial \code{20261130} runs through \code{20261201} / \code{20261202-012534} to the frozen \code{2026-12-02} submission. Costs are exact single-counted undiscounted \cny{}1.0/\cny{}1.0/\cny{}4.0 totals across front and core logs.}
+  \label{tab:iterative_runs}
+  \begingroup
+  \fontsize{8.3}{10.2}\selectfont
+  \setlength{\tabcolsep}{4.2pt}
+  \begin{tabularx}{\textwidth}{@{} L{3.1cm} L{2.35cm} R{1.45cm} R{1.1cm} R{1.15cm} R{1.2cm} Y @{}}
+    \toprule[0.8pt]
+    \hdrrow \textbf{Task} & \textbf{Run ID} & \textbf{OK / Tot} & \textbf{Val Acc} & \textbf{Test Acc} & \textbf{1/1/4 Cost} & \textbf{Final Choice \& Diagnostic Telemetry} \\
+    \midrule[0.4pt]
+    \multirow{4}{3.1cm}{\code{headlines_ctr_clean}}
+      & \code{20261130-001115} & 88 / 153 & 83.09\% & 77.41\% & \cny{}19.06 & \code{greedy} (27 disk-full crashes; clone pair \code{e0d9}/\code{ed8f} in top-6 pool) \\
+      & \code{20261201-010544} & 57 / 100 & 77.13\% & 74.38\% & \cny{}13.89 & \code{single} (25 silent TF-IDF fallbacks depressed accuracy) \\
+      & \code{20261202-012534} & 78 / 98 & 81.17\% & 76.39\% & \cny{}19.13 & \code{top6} (clone pair \code{14de}/\code{32bf} weighted in final; cost warning) \\
+      & \textbf{\code{20261202-114443}} & \textbf{81 / 125} & \textbf{82.13\%} & \textbf{77.54\%} & \textbf{\cny{}16.12} & \textbf{\code{single} (0 clones, 0 disk-full, 0 fallbacks; \cny{}3.01 cheaper)} \\
+    \midrule[0.35pt]
+    \multirow{3}{3.1cm}{\code{in_vehicle_coupon_rec.}}
+      & \code{20261130-001115} & 74 / 94 & 77.24\% & 76.90\% & \cny{}19.08 & \code{single} (1 \code{ENOSPC} crash, 9 timeouts, cost warning) \\
+      & \code{20261202-012534} & 78 / 89 & 77.83\% & 77.26\% & \cny{}19.22 & \code{single} (5 timeouts, cost warning at 5.16\,h) \\
+      & \textbf{\code{20261202-162404}} & \textbf{63 / 84} & \textbf{77.59\%} & \textbf{77.26\%} & \textbf{\cny{}17.40} & \textbf{\code{single} (0 timeouts, Br~7 rescued via \code{repair}, 1.96\,h)} \\
+    \bottomrule[0.8pt]
+  \end{tabularx}
+  \endgroup
+\end{table*}
+
+Table~\ref{tab:iterative_runs} illustrates the concrete payoff of our six engineering fixes. On \code{headlines_ctr_clean}, pre-fix runs 20261130-001115 and 20261202-012534 each admitted a pair of 100\%-identical prediction clones into the top-6 ensemble pool, producing optimistic ensemble validation scores (83.09\% and 81.17\%) that degraded on sealed test (77.41\% and 76.39\%) while hitting the \cny{}19.00 warning cap. After enabling \code{PredSignature} deduplication, \code{.float()} fp32 hygiene, and compat thinking-off, 20261202-114443 achieved our highest sealed test accuracy (\textbf{77.54\%}) at \textbf{\cny{}3.01 lower cost} (\cny{}16.12).
+
+On both frozen runs, \code{stratified_halves} conservatively retained \code{single}: on \code{headlines}, the 5-member internal ensemble \code{f21f77ad} scored [81.28\%, 82.98\%] on $(H_A, H_B)$, whereas \code{top3} scored [81.70\%, 82.55\%] and \code{greedy} scored [82.13\%, 81.28\%] (improving on $H_A$ but regressing on $H_B$). Similarly on \code{coupon}, \code{1797a7c4} scored [76.55\%, 78.62\%] vs.\ \code{top3} [76.95\%, 78.62\%] and \code{top4} [76.45\%, 78.92\%]—neither beating single on both halves. Because each winning script already encapsulates a strong multi-model internal ensemble, declining noisy outer label voting prevented test-set degradation.
+
+% =============================================================================
+\section{Cross-Modality \& Cross-Agent Benchmarks}
+\label{sec:external}
+% =============================================================================
+
+\begin{figure*}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig_agent_comparison.pdf}
+  \caption{Cross-modality and cross-agent comparison audited directly from \code{4090} \code{benchmark_suite} and 1h Airline logs. (a) On imbalanced Porto Seguro tabular classification (4h, 2$\times$ RTX~4090, \code{deepseek-flash}, \cny{}15 strict undiscounted cap), SuperAgent ranks \#1 (0.6224 ROC-AUC). (b) On 6-class Intel Image vision (4h, 2$\times$ RTX~3090, \code{deepseek-flash}, \cny{}15 cap), SuperAgent (95.47\%) outperforms AutoGluon~1.4.0 and MLEvolve. (c) In a controlled 1h head-to-head on Airline Satisfaction (4$\times$ RTX~4090), SuperAgent delivers 1.9$\times$ higher search throughput than MLEvolve while leading on primary and best-single test accuracy.}
+  \label{fig:agent_comparison}
+\end{figure*}
+
+\begin{table*}[t!]
+  \centering
+  \caption{Controlled five-agent benchmark suite (\code{4090:/home/zhangyuming/course_project/benchmark_suite/}, 4h / official \code{deepseek-flash} / strict undiscounted \cny{}1/\cny{}1/\cny{}4 proxy cap \cny{}15; Porto Seguro on 2$\times$ RTX~4090, Intel Image on 2$\times$ RTX~3090) and additional cross-modality evaluations.}
+  \label{tab:cross_agent}
+  \begingroup
+  \fontsize{8.1}{10.0}\selectfont
+  \begin{tabularx}{\textwidth}{@{} L{3.1cm} L{2.2cm} R{1.45cm} R{1.55cm} R{1.15cm} R{1.2cm} Y @{}}
+    \toprule[0.8pt]
+    \hdrrow \textbf{Benchmark (Modality)} & \textbf{Agent / System} & \textbf{Primary Test} & \textbf{Secondary Test} & \textbf{Wall Time} & \textbf{1/1/4 Cost} & \textbf{Key Behavioral Observation} \\
+    \midrule[0.4pt]
+    \multirow{5}{3.1cm}{\textbf{Porto Seguro} (Tabular, 80k/20k, 3.64\% pos., 2$\times$4090; ROC-AUC $\uparrow$, LogLoss $\downarrow$)}
+      & \textbf{SuperAgent} & \textbf{0.62244} & 0.1605 & 3.92\,h & \cny{}12.34 & \textbf{\#1 AUC}; validated ensemble $+0.00084$ over single (0.62160) \\
+      & Claude Code & 0.62178 & 0.9319 & 1.47\,h & \cny{}10.49 & \#2 AUC, but severe probability miscalibration (LogLoss 0.93) \\
+      & MLEvolve & 0.62073 & 0.2512 & 4.00\,h & \cny{}7.48 & Moderate calibration drift; exhausted 4h clock \\
+      & Pi Agent (0.73.1) & 0.62048 & \textbf{0.1531} & 2.42\,h & \cny{}5.88 & Best calibration, lowest LLM spend; weaker ranking AUC \\
+      & AutoGluon 1.4.0 & 0.61973 & 0.1533 & 3.95\,h & N/A & Strong classical AutoML baseline; trailed all LLM agents \\
+    \midrule[0.4pt]
+    \multirow{5}{3.1cm}{\textbf{Intel Image} (6-Class Vision, 14k/3k, 2$\times$3090; Acc $\uparrow$, Macro-F1 $\uparrow$)}
+      & Pi Agent (0.73.1) & \textbf{95.87\%} & \textbf{95.96\%} & 3.75\,h & \cny{}4.53 & Concise single-thread loop; high prefix cache reuse \\
+      & Claude Code & 95.77\% & 95.85\% & 3.65\,h & \cny{}11.42 & Strong vision script iteration; 11.0\,M input tokens \\
+      & \textbf{SuperAgent} & \textbf{95.47\%} & \textbf{95.58\%} & 3.66\,h & \cny{}13.52 & Beat AutoGluon~1.4.0 \& MLEvolve; standalone 6h \code{top6} 95.33\% \\
+      & AutoGluon 1.4.0 & 95.37\% & 95.48\% & 1.72\,h & N/A & Fast \code{MultiModalPredictor} without LLM API cost \\
+      & MLEvolve & 94.83\% & 94.94\% & 4.00\,h & \cny{}5.08 & Lowest vision accuracy; reached 4h timeout \\
+    \midrule[0.4pt]
+    \multirow{2}{3.1cm}{\textbf{Airline 1h H2H} (Tabular 80k/20k, 4$\times$4090; Acc $\uparrow$)}
+      & \textbf{SuperAgent v1} & \textbf{92.175\%} & Best \textbf{92.245\%} & 0.89\,h & --- & \textbf{57 nodes} (49 ok, 11 \code{promote}); \textbf{1.9$\times$} throughput; timeout $25.8\%\rightarrow 1.8\%$ \\
+      & MLEvolve & 92.170\% & Best 92.235\% & 1.00\,h & --- & 30 nodes (27 ok, 0 \code{promote}); unvalidated prob blend 92.205\% \\
+    \midrule[0.4pt]
+    \textbf{Spooky Author} (Text 8h) & SuperAgent v0.6 & 0.24125 & Top3 0.23581 & 8.00\,h & \$0.77 & MLE-bench \textbf{Silver Medal}; val--test Spearman \textbf{0.982} (19/26 ok) \\
+    \multirow{2}{3.1cm}{\textbf{TPU Flowers} (104-Class Vision, 12h)}
+      & SuperAgent v0.7.1 & 96.34\% & Single 96.15\% & 11.96\,h & \cny{}14.91$^\dagger$ & Clean time-limit stop + \code{top6} gain; catalog lacked ViT-L manifest \\
+      & MLEvolve & \textbf{98.20\%} & No ensemble & 18.17\,h & \cny{}9.77$^\dagger$ & Cold-start ViT-L draft (97.79\%), but overran 12h cap by 6.2\,h \\
+    \bottomrule[0.8pt]
+  \end{tabularx}
+  \begin{flushleft}
+  \vspace{-3pt}
+  \fontsize{7.8}{9.6}\selectfont\color{hkustmuted}
+  $^\dagger$Historical 2026-11-13 TPU run billed at DeepSeek off-peak rate (\cny{}1/\cny{}0.02/\cny{}4) in \code{reports/tpu_ai_cost_review_20261113.md}. All \code{benchmark_suite} runs (Porto Seguro on 2$\times$ RTX~4090, Intel Image on 2$\times$ RTX~3090, archived on \code{4090}) used official \code{deepseek-flash} (\code{api.deepseek.com/v1}) and enforced strict undiscounted \cny{}1.0/\cny{}1.0/\cny{}4.0 pricing via \code{common/budget_proxy.py}.
+  \end{flushleft}
+  \endgroup
+\end{table*}
+
+To verify genuine task-agnostic generalization beyond the two released tasks, we evaluate SuperAgent across five additional benchmarks spanning tabular, natural-scene vision, multiclass text, and large-scale 104-class fine-grained vision against four distinct paradigms: classical AutoML (\textbf{AutoGluon 1.4.0}~\cite{erickson2020autogluon}), single-thread general coding agents (\textbf{Pi Agent 0.73.1} and \textbf{Claude Code}), and graph-search self-evolving MLE (\textbf{MLEvolve}~\cite{du2026mlevolve}). Results audited directly from \code{4090} logs appear in Figure~\ref{fig:agent_comparison} and Table~\ref{tab:cross_agent}.
+
+\paragraph{Five-Agent Controlled Suite (Porto Seguro \& Intel Image).}
+Under identical splits, 2-GPU allocations (2$\times$ RTX~4090 on Porto Seguro; 2$\times$ RTX~3090 on Intel Image), 4-hour wall-clock caps, official \code{deepseek-flash} (\code{api.deepseek.com/v1}), and a strict undiscounted \cny{}15.00 proxy cap (\code{common/budget_proxy.py}):
+\begin{itemize}
+  \item \textbf{Porto Seguro Tabular (80k/20k, 3.64\% positive claims):} SuperAgent ranked \textbf{\#1 overall} (0.62244 ROC-AUC), outperforming Claude Code (0.62178), MLEvolve (0.62073), Pi Agent (0.62048), and AutoGluon~1.4.0 (0.61973). Notably, SuperAgent's \code{stratified_halves} gate accepted a validated ensemble lifting test AUC by $+0.00084$ over its best single model (0.62160) while maintaining well-calibrated probabilities (0.1605 log-loss vs.\ Claude Code's severely miscalibrated 0.9319).
+  \item \textbf{Intel Image 6-Class Vision (14,034/3,000):} SuperAgent attained \textbf{95.47\%} accuracy (95.58\% Macro-F1), surpassing both AutoGluon~1.4.0 (95.37\%) and MLEvolve (94.83\%). Single-thread interactive coding agents (Pi Agent 95.87\%, Claude Code 95.77\%) edged ahead on this clean standard-vision benchmark because they spent zero calls on multi-role governance—a candid architectural trade-off we analyze in \S\ref{sec:limitations}. In a separate 6-hour 4090 validation run, SuperAgent's \code{stratified_halves} gate accepted a heterogeneous \code{top6} vision ensemble (ConvNeXt/Swin/EVA-02) reaching 95.33\% test accuracy vs.\ 95.13\% single (72/85 = 84.7\% valid yield).
+\end{itemize}
+
+\paragraph{Controlled 1h Airline Head-to-Head \& Timeout Ablation.}
+On Playground S6E10 Airline Satisfaction (70k train / 10k val / 20k sealed test, 4$\times$ RTX~4090), decoupling \code{script_timeout} via Eq.~\eqref{eq:timeout} collapsed timeout kills from \textbf{31/120 (25.8\%)} to \textbf{1/57 (1.8\%)} and lifted valid node yield from 65.0\% to \textbf{86.0\%}. Against MLEvolve on the identical 1-hour split, SuperAgent evaluated \textbf{57 nodes} (49 ok, 11 zero-LLM promotions) in 53.6\,min versus MLEvolve's \textbf{30 nodes} (27 ok, 0 promotions) in 60.0\,min—a \textbf{1.9$\times$ search throughput advantage}—while leading on both primary delivered accuracy (92.175\% vs.\ 92.170\%) and best discovered single model (92.245\% vs.\ 92.235\%).
+
+\paragraph{Long-Horizon Lessons (Spooky Author \& TPU Flowers).}
+On 8-hour MLE-bench Spooky Author, SuperAgent earned a \textbf{Silver Medal} (0.24125 log-loss single, 0.23581 top-3) with 0.982 validation--test Spearman correlation. Conversely, on 12-hour 104-class TPU Flowers, MLEvolve achieved 98.20\% vs.\ SuperAgent's 96.34\% (\code{top6} $>$ 96.15\% single), because MLEvolve's cold-start template injected a large ViT-L backbone on Draft~1 (97.79\%), whereas a missing local manifest degraded SuperAgent's catalog to \code{convnext_small}; meanwhile SuperAgent honored the 12-hour cutoff cleanly (11.96\,h, 70 nodes) while MLEvolve overran to 18.17\,h. That experiment directly motivated our offline catalog manifest validation (\code{fetch_models}) and streaming SSE upgrade.
+
+% =============================================================================
+\section{Strict Course Budget Accounting}
+\label{sec:budget}
+% =============================================================================
+
+\begin{figure*}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig_budget_ops.pdf}
+  \caption{Audited budget economics and operator execution yield across both frozen released tasks. (a) Per-role undiscounted spend (\cny{}1.0/\cny{}1.0/\cny{}4.0 per 1M tokens) confirms that thinking-off roles (\code{patch_coder}, \code{repair_coder}, \code{result_reader}) incurred zero reasoning tokens while both runs finished below \cny{}17.50 / \cny{}20.00. (b) Operator volume and valid yield highlight strong recovery on \code{refine}/\code{repair}/\code{retrospect} alongside strict \code{ContinuationError} filtering on \code{promote}.}
+  \label{fig:budget_ops}
+\end{figure*}
+
+\begin{table*}[t!]
+  \centering
+  \caption{Complete AIAA~3102 Section~4 undiscounted token and cost audit summed verbatim over \code{logs/front_logs/llm_calls.jsonl} and \code{logs/core_logs/llm_calls.jsonl} (\code{deepseek-v4.1-flash} at \cny{}1.0/1M input with \emph{zero cache discount} + \cny{}4.0/1M output including reasoning tokens).}
+  \label{tab:budget_audit}
+  \begingroup
+  \fontsize{7.7}{9.5}\selectfont
+  \setlength{\tabcolsep}{2.6pt}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}} l r r r r r r r r r r @{}}
+    \toprule[0.8pt]
+    \hdrrow & \multicolumn{5}{c}{\textbf{\code{headlines_ctr_clean} (\code{20261202-114443})}} & \multicolumn{5}{c}{\textbf{\code{in_vehicle_coupon_rec.} (\code{20261202-162404})}} \\
+    \cmidrule(lr){2-6} \cmidrule(lr){7-11}
+    \hdrrow \textbf{Role / Agent} & \textbf{Calls (Err)} & \textbf{Input Tok} & \textbf{Output Tok} & \textbf{Reason Tok} & \textbf{Cost (\cny{})} & \textbf{Calls (Err)} & \textbf{Input Tok} & \textbf{Output Tok} & \textbf{Reason Tok} & \textbf{Cost (\cny{})} \\
+    \midrule[0.4pt]
+    \code{patch_coder} (OFF) & 127 (3) & 2,064,266 & 488,556 & 0 & 4.0185 & 109 (5) & 2,430,445 & 480,526 & 0 & 4.3525 \\
+    \code{planner.structured} & 86 (6) & 1,478,202 & 452,548 & 393,090 & 3.2884 & 81 (5) & 1,864,145 & 398,585 & 340,049 & 3.4585 \\
+    \code{reviewer} & 83 (1) & 1,044,394 & 436,558 & 395,664 & 2.7906 & 93 (4) & 1,706,552 & 608,004 & 576,363 & 4.1386 \\
+    \code{script_coder} & 21 (2) & 330,677 & 539,890 & 335,055 & 2.4902 & 15 (0) & 375,088 & 531,970 & 247,681 & 2.5030 \\
+    \code{result_reader} (OFF) & 120 (10) & 1,306,045 & 32,212 & 0 & 1.4349 & 72 (3) & 1,288,049 & 21,453 & 0 & 1.3739 \\
+    \code{draft_writers} (4-stg) & 19 (3) & 193,957 & 274,910 & 193,962 & 1.2936 & 17 (1) & 190,645 & 268,942 & 181,073 & 1.2664 \\
+    \code{repair_coder} (OFF) & 44 (1) & 699,550 & 24,364 & 0 & 0.7970 & 14 (0) & 259,729 & 11,420 & 0 & 0.3054 \\
+    \code{spec_writer} + \code{clean} & 2 (0) & 1,657 & 420 & 0 & 0.0033 & 2 (0) & 2,580 & 615 & 0 & 0.0050 \\
+    \midrule[0.4pt]
+    \textbf{Total (Front + Core)} & \textbf{502 (26)} & \textbf{7,118,748} & \textbf{2,249,458} & \textbf{1,317,771} & \textbf{16.1166} & \textbf{403 (18)} & \textbf{8,117,233} & \textbf{2,321,515} & \textbf{1,345,166} & \textbf{17.4033} \\
+    \bottomrule[0.8pt]
+  \end{tabular*}
+  \begin{flushleft}
+  \vspace{-3pt}
+  \fontsize{7.7}{9.6}\selectfont\color{hkustmuted}
+  \textbf{Disclosures:} (1) Cached input tokens billed at full \cny{}1.0/1M rate: 1,396,736 (\code{headlines}) and 1,566,720 (\code{coupon}). (2) Worst-case retry bounds: mean-imputed errors yield \textbf{\cny{}17.00} (\code{headlines}, $26\times\text{\cny{}}0.0339$) and \textbf{\cny{}18.22} (\code{coupon}, $18\times\text{\cny{}}0.0452$); conservative \code{accounting.json} ledger totals including \code{risk_reserve} (\cny{}3.76 / \cny{}2.48) are \textbf{\cny{}19.87} and \textbf{\cny{}19.88}, explaining why both runs halted on \code{no_deliverable_action} strictly below \cny{}20.00. (3) Local CPU \code{Qwen/Qwen3-Embedding-0.6B}: 152 calls / 94,015 tok / 209.3\,s (\code{headlines}); 87 calls / 62,675 tok / 156.2\,s (\code{coupon}); \cny{}0 external API cost.
+  \end{flushleft}
+  \endgroup
+\end{table*}
+
+Per AIAA~3102 Section~4, SuperAgent exclusively uses \code{deepseek-v4.1-flash} (released prior to October~21, 2026) and accounts for every single frontend and core API invocation at undiscounted standard pricing (\cny{}1.0/1M input tokens with \textbf{zero cache discount} + \cny{}4.0/1M output tokens including all reasoning tokens). Table~\ref{tab:budget_audit} and Figure~\ref{fig:budget_ops} provide the exact per-role audit recomputed directly from \code{front_logs/llm_calls.jsonl} and \code{core_logs/llm_calls.jsonl}.
+
+\needspace{6\baselineskip}
+\paragraph{Audit Transparency Disclosures.}
+\begin{enumerate}
+  \item \textbf{Pricing label hygiene:} Although \code{logs/core_logs/api_usage.json} prints a legacy display label (\code{off_peak}), \code{config_used.yaml} and every per-call \code{cost} entry strictly enforce \code{1.0 / 1.0 / 4.0} undiscounted pricing (1,396,736 cached input tokens on \code{headlines} and 1,566,720 on \code{coupon} were billed at the full \cny{}1.0/1M rate).
+  \item \textbf{Transient retries \& ledger \code{risk_reserve}:} Both runs logged transient upstream proxy errors returning zero usage verbatim: 26 attempts on \code{headlines} (18 Cloudflare HTTP~520, 5 HTTP~524, 2 \code{RemoteProtocolError}, 1 interrupted) and 18 on \code{coupon} (8 HTTP~520, 8 HTTP~524, 1 \code{RemoteProtocolError}, 1 incomplete). Even under pessimistic mean-call imputation (\cny{}0.0339 and \cny{}0.0452 respectively), total costs remain bounded by \textbf{\cny{}17.00} and \textbf{\cny{}18.22}. Furthermore, the SQLite ledger's conservative worst-case reservation (\code{front + known + risk_reserve} in \code{accounting.json}) reached \textbf{\cny{}19.87} (\cny{}3.76 reserve) and \textbf{\cny{}19.88} (\cny{}2.48 reserve), safely halting both runs on \code{no_deliverable_action} strictly below the \textbf{\cny{}20.00} ceiling.
+  \item \textbf{Local embeddings:} Experience retrieval ran \code{Qwen/Qwen3-Embedding-0.6B} locally on CPU (152 calls / 94,015 tokens on \code{headlines}; 87 calls / 62,675 tokens on \code{coupon}), logged verbatim in \code{embedding_calls.jsonl}. Even if hypothetically priced at \cny{}1.0/1M input tokens, embeddings would add $<$\cny{}0.10 per task.
+\end{enumerate}
+
+% =============================================================================
+\section{Limitations \& Future Work}
+\label{sec:limitations}
+% =============================================================================
+
+Rigorous analysis of our logs exposes four genuine limitations that guide future development:
+\begin{enumerate}
+  \item \textbf{Low \code{promote} continuation yield on complex scripts:} While zero-LLM checkpoint promotion excelled on 1h Airline (11 promotions), on our frozen course runs it succeeded only 2/19 times on \code{headlines} and 0/5 on \code{coupon} (Figure~\ref{fig:budget_ops}b). Most failures were caught by our strict \code{ContinuationError} guard because multi-member scripts re-entered early-stopped epochs without advancing optimizer steps. Providing a lightweight declarative training-loop harness for resumable schedules is a direct fix.
+  \item \textbf{Small-validation selection optimism:} On \code{headlines_ctr_clean}, the fixed validation split contains only 940 rows (binomial standard error $\sigma \approx 1.25\%$ at $82\%$ accuracy). Exploring 81 valid candidates naturally induces selection optimism (82.13\% Val vs.\ 77.54\% Test, $\Delta = 4.59$\,pp), whereas \code{coupon}'s larger 2,030-row validation split ($\sigma \approx 0.93\%$) generalized tightly (77.59\% Val vs.\ 77.26\% Test, $\Delta = 0.33$\,pp). Coupling inner K-fold OOF stability penalties with \code{val.csv} scores would further dampen selection noise.
+  \item \textbf{Multi-role call overhead vs.\ lightweight single-thread agents:} Decomposing each node into structured planning, AST patching, risk review, and result reading averages $\sim 4$--$5$ LLM calls per node (\cny{}12--\cny{}17/run). On well-specified vision tasks like Intel Image, streamlined single-thread coding agents (Pi Agent 95.87\% at \cny{}4.53) achieve higher accuracy per RMB by bypassing explicit planning/review layers—though at the expense of auditability, calibration stability (e.g., Claude Code's 0.93 log-loss on Porto Seguro), and contract verification. Making \code{reviewer} strictly diff-scoped and risk-gated can reclaim $\sim$20\% of run budget without sacrificing safety.
+  \item \textbf{Cross-branch second-stage OOF stacking:} Currently, combining heterogeneous branches either relies on outer prediction voting/averaging or retrains multiple model families inside a single script (\code{f21f77ad}, \code{1797a7c4}). Introducing a dedicated second-stage stacking operator reusing verified OOF probability sidecars across branches would unlock cheaper multi-family ensembles under tight GPU budgets.
+\end{enumerate}
+
+% =============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+% =============================================================================
+
+COVE (\code{SuperAgent}) demonstrates that budget-bound autonomous machine learning succeeds when LLM creativity is bounded by deterministic systems engineering. By coupling a physical zero-leakage \code{Adapter}--\code{Core 1.1} contract with complementarity-driven evolutionary tree search, local contrastive RRF memory, \code{PredSignature} clone deduplication, and \code{stratified_halves} out-of-sample verification, a single frozen, task-agnostic codebase autonomously discovered competitive, byte-reproducible solutions across pairwise NLP (\textbf{77.54\%} test, \cny{}16.12), categorical tabular (\textbf{77.26\%} test, \cny{}17.40), imbalanced credit/insurance risk (\textbf{\#1} across five agents at 0.6224 ROC-AUC), and multi-class vision (95.47\% test)—all strictly audited and backed by 401/401 passing automated core regression tests.
+
+% =============================================================================
+\section{AI Tool Usage Statement}
+\label{sec:ai_statement}
+% =============================================================================
+
+\paragraph{Development Assistance.}
+In compliance with AIAA~3102 Section~6 and Section~7, AI coding assistants (OpenAI Codex, Claude, and Gemini/Antigravity) were used during software development for architecture discussions, implementation, debugging, regression test authoring, environment hardening (sandbox isolation, PyTorch/Transformers dtype handling, checkpoint retention, clone deduplication), and verification packaging. Every line of submitted code, experiment log, and report claim was reviewed, tested (\code{401 passed, 1 skipped, 0 failed}), and verified by the group members, who take full responsibility for the system and results.
+
+\paragraph{Autonomous Runtime Models.}
+During unattended task execution (zero human intervention), SuperAgent invoked: (1) \code{deepseek-v4.1-flash} (released prior to October~21, 2026) via OpenAI-compatible gateway \code{amr-link.open-design.ai/v1} (interchangeable with official \code{api.deepseek.com} via \code{course_final_19cny.yaml}) for specification parsing, planning, code generation, review, and assessment; (2) local CPU \code{Qwen/Qwen3-Embedding-0.6B} for experience retrieval (zero external API cost); and (3) offline HuggingFace pretrained weights (e.g., \code{microsoft/deberta-v3-base}) autonomously selected from the local catalog and frozen into each task's \code{final/.../artifacts/} directory. All calls are logged verbatim under strict undiscounted \cny{}1.0/\cny{}1.0/\cny{}4.0 accounting.
+
+% =============================================================================
+% REFERENCES
+% =============================================================================
+\balance
+\addcontentsline{toc}{section}{References}
+\begin{thebibliography}{14}
+\fontsize{8.8}{11.0}\selectfont
+\setlength{\itemsep}{2.5pt}
+
+\bibitem{kocsis2006uct}
+L.~Kocsis and C.~Szepesv{\'a}ri, ``Bandit based Monte-Carlo planning,'' in \emph{Proc.\ ECML}, pp.~282--293, 2006.
+
+\bibitem{caruana2004ensemble}
+R.~Caruana, A.~Niculescu-Mizil, G.~Crew, and A.~Ksikes, ``Ensemble selection from libraries of models,'' in \emph{Proc.\ ICML}, pp.~18--25, 2004.
+
+\bibitem{robertson2009bm25}
+S.~Robertson and H.~Zaragoza, ``The probabilistic relevance framework: BM25 and beyond,'' \emph{Found.\ Trends Inf.\ Retr.}, vol.~3, no.~4, pp.~333--389, 2009.
+
+\bibitem{cormack2009rrf}
+G.~V. Cormack, C.~L.~A. Clarke, and S.~B{\"u}ttcher, ``Reciprocal rank fusion outperforms Condorcet and individual rank learning methods,'' in \emph{Proc.\ ACM SIGIR}, pp.~758--759, 2009.
+
+\bibitem{cawley2010overfitting}
+G.~C. Cawley and N.~L.~C. Talbot, ``On over-fitting in model selection and subsequent selection bias in performance evaluation,'' \emph{JMLR}, vol.~11, pp.~2079--2107, 2010.
+
+\bibitem{kaufman2012leakage}
+S.~Kaufman, S.~Rosset, C.~Perlich, and O.~Stitelman, ``Leakage in data mining: Formulation, detection, and avoidance,'' \emph{ACM TKDD}, vol.~6, no.~4, pp.~1--21, 2012.
+
+\bibitem{erickson2020autogluon}
+N.~Erickson et al., ``AutoGluon-Tabular: Robust and accurate AutoML for structured data,'' \emph{arXiv:2003.06505}, 2020.
+
+\bibitem{shinn2023reflexion}
+N.~Shinn, F.~Cassano, A.~Gopinath, K.~Narasimhan, and S.~Yao, ``Reflexion: Language agents with verbal reinforcement learning,'' in \emph{NeurIPS}, 2023.
+
+\bibitem{zhao2024expel}
+A.~Zhao et al., ``ExpeL: LLM agents are experiential learners,'' in \emph{Proc.\ AAAI}, 2024.
+
+\bibitem{chan2024mlebench}
+J.~S. Chan et al., ``MLE-bench: Evaluating machine learning agents on machine learning engineering,'' \emph{arXiv:2410.07095}, 2024.
+
+\bibitem{jiang2025aide}
+Z.~Jiang et al., ``AIDE: AI-driven exploration in the space of code,'' \emph{arXiv:2502.13138}, 2025.
+
+\bibitem{chen2025mlestar}
+J.~Chen et al., ``MLE-STAR: Machine learning engineering agent via search and targeted refinement,'' \emph{arXiv:2506.15692}, 2025.
+
+\bibitem{liu2025mlmaster}
+Z.~Liu et al., ``ML-Master: Towards AI-for-AI via integration of exploration and reasoning,'' \emph{arXiv:2506.16499}, 2025.
+
+\bibitem{du2026mlevolve}
+Y.~Du et al., ``MLEvolve: A self-evolving framework for automated ML algorithm discovery,'' \emph{arXiv:2606.06473} (extending AutoMLGen, \emph{arXiv:2510.08511}), 2025--2026.
+
+\end{thebibliography}
+\balance
+
+\end{document}

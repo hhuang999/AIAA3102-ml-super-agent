@@ -1,0 +1,2119 @@
+{
+  "interface_version": "1.1",
+  "task": {
+    "higher_is_better": true,
+    "direction_source": "cli",
+    "detected_modalities": [
+      "tabular"
+    ],
+    "pretrained_mode": "catalog",
+    "has_prediction_template": true,
+    "data_preview": "## Directory tree\nprepared_data/  (available to scripts as ./data)\n  sample_predictions.csv (2538 lines)\n  test.csv (2538 lines)\n  train.csv (8118 lines)\n  val.csv (2031 lines)\n\n## File previews\n### ./data/sample_predictions.csv\nTHIS IS THE REQUIRED FORMAT OF THE PREDICTION FILE. Follow it exactly. Exact column names, in order: ['id', 'label']. If the task description disagrees with this file about the format, this file wins.\n2537 rows, 2 columns. Columns: id, label\n\n### ./data/test.csv\n2537 rows, 22 columns. Columns: id, temperature, time, coupon, expiration, gender, age, maritalStatus, has_children, education, occupation, income, Bar, CoffeeHouse, CarryAway, ... (7 more)\n\n### ./data/train.csv\n8117 rows, 23 columns. Columns: id, temperature, time, coupon, expiration, gender, age, maritalStatus, has_children, education, occupation, income, Bar, CoffeeHouse, CarryAway, ... (8 more)\n\n### ./data/val.csv\n2030 rows, 23 columns. Columns: id, temperature, time, coupon, expiration, gender, age, maritalStatus, has_children, education, occupation, income, Bar, CoffeeHouse, CarryAway, ... (8 more)\n\nNote: the column names of the prediction file must follow sample_predictions.csv (when present); it is the final authority on the output format."
+  },
+  "run": {
+    "started_at": "2026-12-02T16:24:10+08:00",
+    "updated_at": "2026-12-02T18:21:55+08:00",
+    "elapsed_secs": 7064.9,
+    "stop_reason": "no_deliverable_action",
+    "time_limit_secs": 604800.0,
+    "max_steps": 500,
+    "num_nodes": 84,
+    "num_ok_nodes": 63,
+    "num_failed_nodes": 21,
+    "num_branches": 5
+  },
+  "best": {
+    "node_id": "1797a7c4b7e04755",
+    "score": 0.775862,
+    "kind": "refine",
+    "branch_id": 7,
+    "plan": "Analysis: The current solution's test-facing weakness is that the neural soft-tree branch (fold acc ~0.72) is clearly inferior to the LightGBM branch (~0.75) and the final blend already leans heavily toward the tree model (w=0.40), so the marginal value is in strengthening the tree signal rather than the NN. The single LightGBM per fold is variance-prone on ~6.5k training rows, and the engineered feature set, while thoughtful, omits several coupon-conditioned interactions that are known to drive acceptance. I therefore target model_def (a diverse, seed-averaged GBDT ensemble) and data_prep (a few targeted interaction features), both of which feed the existing OOF blend/threshold calibration without touching the validation protocol.\n\nTarget components: model_def, data_prep\n\n[model_def] Change the training strategy of the tree branch from one LightGBM booster per fold to a small diverse ensemble of 3 boosters per fold (e.g. seeds 42/43/44 with feature_fraction 0.7/0.8/0.9 and num_leaves 31/63/31, shared bagging_fraction 0.8, lr 0.03, min_child_samples 40/60) whose probabilities are averaged. This is a regularisation + optimisation change: on ~6.5k rows a single boosted model has high seed/feature-sampling variance, and ensemble averaging reduces that variance, which is the dominant source of val–test gap for this task. Implement by making `build_gbdt(params)` accept per-member params unchanged and adding a helper `train_gbdt_ensemble(X_tr, y_tr, X_va, y_va, params_list, smoke)` that returns a list of fitted `LGBMClassifier`s with the same inner-validation early stopping; keep `train_gbdt` working (return the first member) so nothing else breaks. In `train_eval`, accumulate each member's `predict_proba` for the fold (fold-val, val, test) and extend `gbdt_models` with all members so the existing `=====MODEL=====` multi-booster `gbdt.txt` writer and `--predict-only` averaging code continue to work untouched. Keep `gbdt_cat_levels`/`build_gbdt_frames` interface and the `gbdt_params` variable name unchanged, and leave the OOF blend-weight / threshold grid in `train_eval` as the only place those are chosen.\n\n[data_prep] Add a compact set of coupon-conditioned interaction and coverage features inside `build_features` only, leaving `fit_preprocessing`, `transform`, `spec['feature_names']` and the saved preprocessing JSON schema untouched. Specifically add: a `never_coupon_venue` flag (1 when the driver's usage of the offered venue is 'never'), a `has_any_venue` / `n_venues_used` count, and interactions `children_x_family_coupon` (has_children × carry/rest_lt20), `income_x_restaurant`, `age_x_bar`, `same_dir_x_near` (direction_same × toCoupon_GEQ5min-only), and `usage_x_short_exp` (matched_usage × exp_short). These are feature-engineering additions targeting the known drivers of coupon acceptance — habitual venue use, family logistics, and the effort/urgency trade-off — which the current fixed set captures only additively rather than multiplicatively. Because StandardScaler stats and medians are re-fit from the richer frame on the training split only, no leakage is introduced, and the transform path stays identical for train/val/test/predict-only.",
+    "method_summary": "Data preprocessing: loads train/val/test CSVs, canonicalizes column names, maps ordinal categoricals (frequency, time, expiration, age, education, income) to numeric values, and fits vocabularies/medians/scalers on train only. Feature engineering: builds ~61 features including coupon-venue usage interactions, time-of-day plausibility, effort/distance proxies, urgency, driver profile, and coupon-conditioned interactions. Model architecture and training: a CouponNODE (stacked differentiable oblivious trees with soft feature selection and linear skip) trained with AdamW, cosine LR, entropy regularization, and early stopping, plus a 3-member LightGBM ensemble with categorical features; 5-fold stratified CV produces OOF predictions used to grid-search blend weight and threshold. Validation: out-of-fold accuracy on training data selects blend/threshold, then the held-out validation split is scored with accuracy.",
+    "has_artifacts": true,
+    "path": [
+      {
+        "node_id": "77b549871a8543fc",
+        "kind": "draft",
+        "score": null,
+        "plan": "[data_prep] **Overview.** This step builds the feature substrate for a route that has not been tried in the three drafts: instead of hand-rolled ordinals consumed by a single learner, it constructs an explicit, *interpretable interaction representation* of the coupon task — the match between the off"
+      },
+      {
+        "node_id": "212c70f0a9db4d86",
+        "kind": "repair",
+        "score": 0.72266,
+        "plan": "I'll look at the failure. The output is empty, which strongly suggests an early crash before any print. The most likely culprit: `prepare_data` reads `train.csv`, `val.csv`, `test.csv` — all exist. But `load_split` renames columns via `CANON.get(c.lower(), c)`. For `id` the mapping is fine. Hmm.\n\nA "
+      },
+      {
+        "node_id": "99263c3d7e12416b",
+        "kind": "refine",
+        "score": 0.772414,
+        "plan": "Analysis: The NODE-style soft-tree network is a smoothed surrogate for decision trees and pays for it on this small (~8k rows), mostly categorical, low-signal tabular problem: fold accuracies wobble between 0.70 and 0.73, training loss keeps falling while val loss is flat, and OOF accuracy (0.7214) "
+      },
+      {
+        "node_id": "1797a7c4b7e04755",
+        "kind": "refine",
+        "score": 0.775862,
+        "plan": "Analysis: The current solution's test-facing weakness is that the neural soft-tree branch (fold acc ~0.72) is clearly inferior to the LightGBM branch (~0.75) and the final blend already leans heavily toward the tree model (w=0.40), so the marginal value is in strengthening the tree signal rather tha"
+      }
+    ]
+  },
+  "score_timeline": [
+    {
+      "step": 2,
+      "elapsed_secs": 489.5,
+      "node_id": "74ee330765b949cd",
+      "score": 0.752217,
+      "kind": "repair",
+      "branch_id": 1,
+      "plan": "The crash comes from `idx.clamp_(0, card - 1)` inside `TabularResidualNet.forward`: it mutates the embedding index tensor in place, and that same `x_cat` tensor is reused by autograd in the mixup loss, so the version counter check fails on the second backward. The fix is to make that indexing purely"
+    },
+    {
+      "step": 3,
+      "elapsed_secs": 522.1,
+      "node_id": "39a921cc8def4cf2",
+      "score": 0.764039,
+      "kind": "draft",
+      "branch_id": 3,
+      "plan": "[data_prep] This step loads the three raw splits, robustly parses the many mixed string/ordinal columns into meaningful numbers (age bins, time-of-day hours, expiration hours, income midpoints, visitation-frequency ordinals, education, marital status, coupon type), and then builds domain-aware featu"
+    },
+    {
+      "step": 7,
+      "elapsed_secs": 862.8,
+      "node_id": "1ac9ee8d5f7942e5",
+      "score": 0.76601,
+      "kind": "refine",
+      "branch_id": 3,
+      "plan": "Analysis: The current ensemble blends LightGBM and XGBoost with hand-set 0.6/0.4 weights; both are trees that receive coupon/occupation/maritalStatus only as integer codes or frequency counts, so their errors are correlated and the blend adds limited variance reduction. The decision rule (global thr"
+    },
+    {
+      "step": 8,
+      "elapsed_secs": 868.4,
+      "node_id": "67b4ca256d734f2d",
+      "score": 0.766502,
+      "kind": "draft",
+      "branch_id": 2,
+      "plan": "[data_prep] This step reads the three CSVs, canonicalises column names, and converts the heterogeneous raw encodings (ordinal frequency strings like `1~3`/`gt8`, income bands, education levels, time-of-day labels, coupon names, yes/no binaries) into a fully numeric matrix while keeping every transfo"
+    },
+    {
+      "step": 16,
+      "elapsed_secs": 1674.4,
+      "node_id": "1be97c34900443ee",
+      "score": 0.766995,
+      "kind": "refine",
+      "branch_id": 2,
+      "plan": "Analysis: The parent pipeline's predictions come from one distilled LightGBM plus a hard-coded 0.2 blend with a TabICL teacher, both trained on a single 85/15 early-stopping split, so the final probability is high-variance on ~8k rows and the teacher weight is arbitrary rather than learned. Attempt "
+    },
+    {
+      "step": 17,
+      "elapsed_secs": 1726.4,
+      "node_id": "c016cb0ba99448c1",
+      "score": 0.771429,
+      "kind": "refine",
+      "branch_id": 3,
+      "plan": "Analysis: The base models are already near the ceiling of what three correlated GBMs can give (OOF 0.7625, val 0.7660); the remaining loss sits in the decision rule, not in the representation. The current rule is a global probability threshold plus five per-coupon thresholds fitted by grid search on"
+    },
+    {
+      "step": 43,
+      "elapsed_secs": 4038.8,
+      "node_id": "99263c3d7e12416b",
+      "score": 0.772414,
+      "kind": "refine",
+      "branch_id": 7,
+      "plan": "Analysis: The NODE-style soft-tree network is a smoothed surrogate for decision trees and pays for it on this small (~8k rows), mostly categorical, low-signal tabular problem: fold accuracies wobble between 0.70 and 0.73, training loss keeps falling while val loss is flat, and OOF accuracy (0.7214) "
+    },
+    {
+      "step": 46,
+      "elapsed_secs": 4335.5,
+      "node_id": "1797a7c4b7e04755",
+      "score": 0.775862,
+      "kind": "refine",
+      "branch_id": 7,
+      "plan": "Analysis: The current solution's test-facing weakness is that the neural soft-tree branch (fold acc ~0.72) is clearly inferior to the LightGBM branch (~0.75) and the final blend already leans heavily toward the tree model (w=0.40), so the marginal value is in strengthening the tree signal rather tha"
+    }
+  ],
+  "branches": [
+    {
+      "branch_id": 1,
+      "origin_kind": "draft",
+      "origin_plan": "[data_prep] This step reads the provided train/validation/test CSVs, canonicalises the raw categorical strings, and engineers domain-aware numeric features such as cyclic time-of-day, expiration duration, ordinal encodings for income/age/education/frequency, and distance/travel-time summaries. It fi",
+      "num_nodes": 17,
+      "num_ok_nodes": 10,
+      "best_score": 0.764532,
+      "best_node_id": "7b74775663f940bd"
+    },
+    {
+      "branch_id": 2,
+      "origin_kind": "draft",
+      "origin_plan": "[data_prep] This step reads the three CSVs, canonicalises column names, and converts the heterogeneous raw encodings (ordinal frequency strings like `1~3`/`gt8`, income bands, education levels, time-of-day labels, coupon names, yes/no binaries) into a fully numeric matrix while keeping every transfo",
+      "num_nodes": 35,
+      "num_ok_nodes": 28,
+      "best_score": 0.772906,
+      "best_node_id": "892537f366a34423"
+    },
+    {
+      "branch_id": 3,
+      "origin_kind": "draft",
+      "origin_plan": "[data_prep] This step loads the three raw splits, robustly parses the many mixed string/ordinal columns into meaningful numbers (age bins, time-of-day hours, expiration hours, income midpoints, visitation-frequency ordinals, education, marital status, coupon type), and then builds domain-aware featu",
+      "num_nodes": 12,
+      "num_ok_nodes": 9,
+      "best_score": 0.771429,
+      "best_node_id": "c016cb0ba99448c1"
+    },
+    {
+      "branch_id": 6,
+      "origin_kind": "synthesis",
+      "origin_plan": "Overview: The new solution combines native-categorical gradient boosting (LightGBM and CatBoost) with repeated stratified cross-validation, coupon-aware interaction features, and a compact logistic stacking layer. The stacking layer takes out-of-fold base probabilities plus context features (coupon,",
+      "num_nodes": 2,
+      "num_ok_nodes": 1,
+      "best_score": 0.758128,
+      "best_node_id": "dff8ef928ddf4704"
+    },
+    {
+      "branch_id": 7,
+      "origin_kind": "draft",
+      "origin_plan": "[data_prep] **Overview.** This step builds the feature substrate for a route that has not been tried in the three drafts: instead of hand-rolled ordinals consumed by a single learner, it constructs an explicit, *interpretable interaction representation* of the coupon task — the match between the off",
+      "num_nodes": 18,
+      "num_ok_nodes": 15,
+      "best_score": 0.775862,
+      "best_node_id": "1797a7c4b7e04755"
+    }
+  ],
+  "actions": {
+    "draft": {
+      "count": 4,
+      "ok_count": 2,
+      "ok_rate": 0.5,
+      "improved_count": 0,
+      "mean_gain": null
+    },
+    "refine": {
+      "count": 30,
+      "ok_count": 25,
+      "ok_rate": 0.8333,
+      "improved_count": 9,
+      "mean_gain": 0.000788
+    },
+    "repair": {
+      "count": 11,
+      "ok_count": 9,
+      "ok_rate": 0.8182,
+      "improved_count": 0,
+      "mean_gain": null
+    },
+    "retrospect": {
+      "count": 33,
+      "ok_count": 27,
+      "ok_rate": 0.8182,
+      "improved_count": 7,
+      "mean_gain": -0.003357
+    },
+    "borrow": {
+      "count": 0,
+      "ok_count": 0,
+      "ok_rate": null,
+      "improved_count": 0,
+      "mean_gain": null
+    },
+    "synthesis": {
+      "count": 1,
+      "ok_count": 0,
+      "ok_rate": 0.0,
+      "improved_count": 0,
+      "mean_gain": null
+    },
+    "promote": {
+      "count": 5,
+      "ok_count": 0,
+      "ok_rate": 0.0,
+      "improved_count": 0,
+      "mean_gain": null
+    }
+  },
+  "key_events": [
+    {
+      "step": 2,
+      "elapsed_secs": 489.5,
+      "type": "repair_succeeded",
+      "node_id": "74ee330765b949cd",
+      "detail": "repaired node 38ccbe32e45141a9"
+    },
+    {
+      "step": 2,
+      "elapsed_secs": 489.6,
+      "type": "new_global_best",
+      "node_id": "74ee330765b949cd",
+      "detail": "score 0.752217"
+    },
+    {
+      "step": 3,
+      "elapsed_secs": 522.1,
+      "type": "new_global_best",
+      "node_id": "39a921cc8def4cf2",
+      "detail": "score 0.764039"
+    },
+    {
+      "step": 7,
+      "elapsed_secs": 862.8,
+      "type": "new_global_best",
+      "node_id": "1ac9ee8d5f7942e5",
+      "detail": "score 0.76601"
+    },
+    {
+      "step": 8,
+      "elapsed_secs": 868.4,
+      "type": "new_global_best",
+      "node_id": "67b4ca256d734f2d",
+      "detail": "score 0.766502"
+    },
+    {
+      "step": 9,
+      "elapsed_secs": 935.5,
+      "type": "plateau_response",
+      "node_id": "aa37d737892944d9",
+      "detail": "retrospect on node 74ee330765b949cd"
+    },
+    {
+      "step": 10,
+      "elapsed_secs": 1083.9,
+      "type": "repair_succeeded",
+      "node_id": "bf7a47e44d6f4d3b",
+      "detail": "repaired node 037f58599ffc4cb7"
+    },
+    {
+      "step": 14,
+      "elapsed_secs": 1527.6,
+      "type": "plateau_response",
+      "node_id": "aa8f6394953e48da",
+      "detail": "retrospect on node bf7a47e44d6f4d3b"
+    },
+    {
+      "step": 14,
+      "elapsed_secs": 1527.6,
+      "type": "escalated_prompt",
+      "node_id": "aa8f6394953e48da",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 16,
+      "elapsed_secs": 1674.4,
+      "type": "new_global_best",
+      "node_id": "1be97c34900443ee",
+      "detail": "score 0.766995"
+    },
+    {
+      "step": 17,
+      "elapsed_secs": 1726.4,
+      "type": "new_global_best",
+      "node_id": "c016cb0ba99448c1",
+      "detail": "score 0.771429"
+    },
+    {
+      "step": 19,
+      "elapsed_secs": 1919.5,
+      "type": "plateau_response",
+      "node_id": "b1ce9f8ffac24c94",
+      "detail": "retrospect on node bf7a47e44d6f4d3b"
+    },
+    {
+      "step": 19,
+      "elapsed_secs": 1919.5,
+      "type": "escalated_prompt",
+      "node_id": "b1ce9f8ffac24c94",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 26,
+      "elapsed_secs": 2355.2,
+      "type": "synthesis",
+      "node_id": "b1f3c8c022894ca9",
+      "detail": "synthesis from branches [3, 2, 1]"
+    },
+    {
+      "step": 28,
+      "elapsed_secs": 2628.6,
+      "type": "escalated_prompt",
+      "node_id": "1d0d33ccc8624043",
+      "detail": "escalated requirements for refine"
+    },
+    {
+      "step": 29,
+      "elapsed_secs": 2762.0,
+      "type": "plateau_response",
+      "node_id": "cc05de5a91bd42f2",
+      "detail": "retrospect on node bd2fc9edcfab4b6d"
+    },
+    {
+      "step": 29,
+      "elapsed_secs": 2762.0,
+      "type": "escalated_prompt",
+      "node_id": "cc05de5a91bd42f2",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 30,
+      "elapsed_secs": 2836.6,
+      "type": "plateau_response",
+      "node_id": "d270c220571741b5",
+      "detail": "retrospect on node 1be97c34900443ee"
+    },
+    {
+      "step": 30,
+      "elapsed_secs": 2836.6,
+      "type": "escalated_prompt",
+      "node_id": "d270c220571741b5",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 30,
+      "elapsed_secs": 2931.5,
+      "type": "plateau_response",
+      "node_id": "c75247923701458f",
+      "detail": "retrospect on node cc05de5a91bd42f2"
+    },
+    {
+      "step": 30,
+      "elapsed_secs": 2931.5,
+      "type": "escalated_prompt",
+      "node_id": "c75247923701458f",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 31,
+      "elapsed_secs": 3025.2,
+      "type": "plateau_response",
+      "node_id": "281d3defa4e04737",
+      "detail": "retrospect on node 8a9d880e99564993"
+    },
+    {
+      "step": 31,
+      "elapsed_secs": 3025.2,
+      "type": "escalated_prompt",
+      "node_id": "281d3defa4e04737",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 32,
+      "elapsed_secs": 3209.4,
+      "type": "plateau_response",
+      "node_id": "c6c2d06099b34431",
+      "detail": "retrospect on node c75247923701458f"
+    },
+    {
+      "step": 32,
+      "elapsed_secs": 3209.4,
+      "type": "escalated_prompt",
+      "node_id": "c6c2d06099b34431",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 32,
+      "elapsed_secs": 3226.7,
+      "type": "plateau_response",
+      "node_id": "eda8f847bfb44c8a",
+      "detail": "retrospect on node bd2fc9edcfab4b6d"
+    },
+    {
+      "step": 32,
+      "elapsed_secs": 3226.7,
+      "type": "escalated_prompt",
+      "node_id": "eda8f847bfb44c8a",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 34,
+      "elapsed_secs": 3341.1,
+      "type": "plateau_response",
+      "node_id": "56d6b7c6fd204474",
+      "detail": "retrospect on node cc05de5a91bd42f2"
+    },
+    {
+      "step": 34,
+      "elapsed_secs": 3341.1,
+      "type": "escalated_prompt",
+      "node_id": "56d6b7c6fd204474",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 34,
+      "elapsed_secs": 3410.5,
+      "type": "plateau_response",
+      "node_id": "08d1df9960694460",
+      "detail": "retrospect on node eda8f847bfb44c8a"
+    },
+    {
+      "step": 34,
+      "elapsed_secs": 3410.5,
+      "type": "escalated_prompt",
+      "node_id": "08d1df9960694460",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 34,
+      "elapsed_secs": 3416.4,
+      "type": "plateau_response",
+      "node_id": "e5d0f85892a5481e",
+      "detail": "retrospect on node d270c220571741b5"
+    },
+    {
+      "step": 34,
+      "elapsed_secs": 3416.4,
+      "type": "escalated_prompt",
+      "node_id": "e5d0f85892a5481e",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 40,
+      "elapsed_secs": 3746.9,
+      "type": "escalated_prompt",
+      "node_id": "458bb0caa90f435a",
+      "detail": "escalated requirements for refine"
+    },
+    {
+      "step": 40,
+      "elapsed_secs": 3776.4,
+      "type": "repair_succeeded",
+      "node_id": "212c70f0a9db4d86",
+      "detail": "repaired node 77b549871a8543fc"
+    },
+    {
+      "step": 42,
+      "elapsed_secs": 3950.6,
+      "type": "chain_ended",
+      "node_id": "458bb0caa90f435a",
+      "detail": "chain ended after repeated attempts without progress"
+    },
+    {
+      "step": 43,
+      "elapsed_secs": 4015.3,
+      "type": "plateau_response",
+      "node_id": "ffeb5ef273da4766",
+      "detail": "retrospect on node 56d6b7c6fd204474"
+    },
+    {
+      "step": 43,
+      "elapsed_secs": 4015.3,
+      "type": "escalated_prompt",
+      "node_id": "ffeb5ef273da4766",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 43,
+      "elapsed_secs": 4038.8,
+      "type": "new_global_best",
+      "node_id": "99263c3d7e12416b",
+      "detail": "score 0.772414"
+    },
+    {
+      "step": 45,
+      "elapsed_secs": 4099.9,
+      "type": "plateau_response",
+      "node_id": "8a5dd1d5a7744057",
+      "detail": "retrospect on node c016cb0ba99448c1"
+    },
+    {
+      "step": 45,
+      "elapsed_secs": 4099.9,
+      "type": "escalated_prompt",
+      "node_id": "8a5dd1d5a7744057",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 45,
+      "elapsed_secs": 4135.1,
+      "type": "plateau_response",
+      "node_id": "f49918cad2fe42b4",
+      "detail": "retrospect on node 5b9afa82b8754c14"
+    },
+    {
+      "step": 45,
+      "elapsed_secs": 4135.1,
+      "type": "escalated_prompt",
+      "node_id": "f49918cad2fe42b4",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 46,
+      "elapsed_secs": 4311.0,
+      "type": "plateau_response",
+      "node_id": "53106e8682844bb3",
+      "detail": "retrospect on node 56d6b7c6fd204474"
+    },
+    {
+      "step": 46,
+      "elapsed_secs": 4311.0,
+      "type": "escalated_prompt",
+      "node_id": "53106e8682844bb3",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 46,
+      "elapsed_secs": 4335.5,
+      "type": "new_global_best",
+      "node_id": "1797a7c4b7e04755",
+      "detail": "score 0.775862"
+    },
+    {
+      "step": 49,
+      "elapsed_secs": 4483.9,
+      "type": "plateau_response",
+      "node_id": "2b3687b1a62f4a85",
+      "detail": "retrospect on node c016cb0ba99448c1"
+    },
+    {
+      "step": 49,
+      "elapsed_secs": 4483.9,
+      "type": "escalated_prompt",
+      "node_id": "2b3687b1a62f4a85",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 49,
+      "elapsed_secs": 4486.0,
+      "type": "plateau_response",
+      "node_id": "e4ccd415597349a3",
+      "detail": "retrospect on node 25c0e138b95346e0"
+    },
+    {
+      "step": 49,
+      "elapsed_secs": 4486.0,
+      "type": "escalated_prompt",
+      "node_id": "e4ccd415597349a3",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 53,
+      "elapsed_secs": 4912.7,
+      "type": "plateau_response",
+      "node_id": "0157685b770b4607",
+      "detail": "retrospect on node 25c0e138b95346e0"
+    },
+    {
+      "step": 53,
+      "elapsed_secs": 4912.7,
+      "type": "escalated_prompt",
+      "node_id": "0157685b770b4607",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 56,
+      "elapsed_secs": 5091.2,
+      "type": "escalated_prompt",
+      "node_id": "cb1009f99fb34fc0",
+      "detail": "escalated requirements for refine"
+    },
+    {
+      "step": 56,
+      "elapsed_secs": 5172.9,
+      "type": "escalated_prompt",
+      "node_id": "902ad06b4b8a4dea",
+      "detail": "escalated requirements for refine"
+    },
+    {
+      "step": 57,
+      "elapsed_secs": 5338.2,
+      "type": "escalated_prompt",
+      "node_id": "ff4b7294c5dc4c8e",
+      "detail": "escalated requirements for refine"
+    },
+    {
+      "step": 57,
+      "elapsed_secs": 5345.9,
+      "type": "plateau_response",
+      "node_id": "c4d11ef0b9da43a3",
+      "detail": "retrospect on node 53106e8682844bb3"
+    },
+    {
+      "step": 57,
+      "elapsed_secs": 5345.9,
+      "type": "escalated_prompt",
+      "node_id": "c4d11ef0b9da43a3",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 61,
+      "elapsed_secs": 5495.9,
+      "type": "plateau_response",
+      "node_id": "e7f51c69082e4931",
+      "detail": "retrospect on node 53106e8682844bb3"
+    },
+    {
+      "step": 61,
+      "elapsed_secs": 5495.9,
+      "type": "escalated_prompt",
+      "node_id": "e7f51c69082e4931",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 61,
+      "elapsed_secs": 5509.0,
+      "type": "plateau_response",
+      "node_id": "c50b7c04a1824696",
+      "detail": "retrospect on node ff4b7294c5dc4c8e"
+    },
+    {
+      "step": 61,
+      "elapsed_secs": 5509.0,
+      "type": "escalated_prompt",
+      "node_id": "c50b7c04a1824696",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 61,
+      "elapsed_secs": 5548.9,
+      "type": "plateau_response",
+      "node_id": "33eba713fb3a4cce",
+      "detail": "retrospect on node 1797a7c4b7e04755"
+    },
+    {
+      "step": 61,
+      "elapsed_secs": 5548.9,
+      "type": "escalated_prompt",
+      "node_id": "33eba713fb3a4cce",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 61,
+      "elapsed_secs": 5563.5,
+      "type": "plateau_response",
+      "node_id": "892537f366a34423",
+      "detail": "retrospect on node 02b415cee70f4464"
+    },
+    {
+      "step": 61,
+      "elapsed_secs": 5563.5,
+      "type": "escalated_prompt",
+      "node_id": "892537f366a34423",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 64,
+      "elapsed_secs": 5719.6,
+      "type": "plateau_response",
+      "node_id": "f000151ea1544625",
+      "detail": "retrospect on node a82e99d6a4724f77"
+    },
+    {
+      "step": 64,
+      "elapsed_secs": 5719.6,
+      "type": "escalated_prompt",
+      "node_id": "f000151ea1544625",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 65,
+      "elapsed_secs": 5765.7,
+      "type": "plateau_response",
+      "node_id": "16f103f3fde4422c",
+      "detail": "retrospect on node 1797a7c4b7e04755"
+    },
+    {
+      "step": 65,
+      "elapsed_secs": 5765.7,
+      "type": "escalated_prompt",
+      "node_id": "16f103f3fde4422c",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 65,
+      "elapsed_secs": 5878.5,
+      "type": "plateau_response",
+      "node_id": "638174a96f5a47b7",
+      "detail": "retrospect on node 99263c3d7e12416b"
+    },
+    {
+      "step": 65,
+      "elapsed_secs": 5878.5,
+      "type": "escalated_prompt",
+      "node_id": "638174a96f5a47b7",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 68,
+      "elapsed_secs": 6115.8,
+      "type": "plateau_response",
+      "node_id": "0b72dc8a54ed4d17",
+      "detail": "retrospect on node f000151ea1544625"
+    },
+    {
+      "step": 68,
+      "elapsed_secs": 6115.8,
+      "type": "escalated_prompt",
+      "node_id": "0b72dc8a54ed4d17",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 69,
+      "elapsed_secs": 6155.0,
+      "type": "plateau_response",
+      "node_id": "b8135221e3874014",
+      "detail": "retrospect on node 16f103f3fde4422c"
+    },
+    {
+      "step": 69,
+      "elapsed_secs": 6155.0,
+      "type": "escalated_prompt",
+      "node_id": "b8135221e3874014",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 69,
+      "elapsed_secs": 6156.2,
+      "type": "plateau_response",
+      "node_id": "53dcc7a84f9448ea",
+      "detail": "retrospect on node 99263c3d7e12416b"
+    },
+    {
+      "step": 69,
+      "elapsed_secs": 6156.2,
+      "type": "escalated_prompt",
+      "node_id": "53dcc7a84f9448ea",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 69,
+      "elapsed_secs": 6189.0,
+      "type": "plateau_response",
+      "node_id": "3c5c7b547408495f",
+      "detail": "retrospect on node 33eba713fb3a4cce"
+    },
+    {
+      "step": 69,
+      "elapsed_secs": 6189.0,
+      "type": "escalated_prompt",
+      "node_id": "3c5c7b547408495f",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 70,
+      "elapsed_secs": 6287.5,
+      "type": "plateau_response",
+      "node_id": "cef876a0edbc43b8",
+      "detail": "retrospect on node a82e99d6a4724f77"
+    },
+    {
+      "step": 70,
+      "elapsed_secs": 6287.5,
+      "type": "escalated_prompt",
+      "node_id": "cef876a0edbc43b8",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 70,
+      "elapsed_secs": 6334.6,
+      "type": "repair_succeeded",
+      "node_id": "7b74775663f940bd",
+      "detail": "repaired node 62b096c240d64042"
+    },
+    {
+      "step": 71,
+      "elapsed_secs": 6370.8,
+      "type": "chain_ended",
+      "node_id": "0b72dc8a54ed4d17",
+      "detail": "chain ended after repeated attempts without progress"
+    },
+    {
+      "step": 73,
+      "elapsed_secs": 6405.2,
+      "type": "plateau_response",
+      "node_id": "1ded0de7ff7d4f9f",
+      "detail": "retrospect on node 638174a96f5a47b7"
+    },
+    {
+      "step": 73,
+      "elapsed_secs": 6405.2,
+      "type": "escalated_prompt",
+      "node_id": "1ded0de7ff7d4f9f",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 73,
+      "elapsed_secs": 6483.1,
+      "type": "repair_succeeded",
+      "node_id": "5a28f8883f9a4ebe",
+      "detail": "repaired node 554480093cf246f1"
+    },
+    {
+      "step": 74,
+      "elapsed_secs": 6498.6,
+      "type": "plateau_response",
+      "node_id": "511bd1c75f7942ae",
+      "detail": "retrospect on node 53dcc7a84f9448ea"
+    },
+    {
+      "step": 74,
+      "elapsed_secs": 6498.6,
+      "type": "escalated_prompt",
+      "node_id": "511bd1c75f7942ae",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 77,
+      "elapsed_secs": 6688.0,
+      "type": "repair_succeeded",
+      "node_id": "9f046ad33a614b33",
+      "detail": "repaired node 2e11609665504901"
+    },
+    {
+      "step": 79,
+      "elapsed_secs": 6717.2,
+      "type": "plateau_response",
+      "node_id": "2ea7f0ae291446a3",
+      "detail": "retrospect on node e4ccd415597349a3"
+    },
+    {
+      "step": 79,
+      "elapsed_secs": 6717.2,
+      "type": "escalated_prompt",
+      "node_id": "2ea7f0ae291446a3",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 80,
+      "elapsed_secs": 6767.8,
+      "type": "plateau_response",
+      "node_id": "524cda3632a64a12",
+      "detail": "retrospect on node 1ded0de7ff7d4f9f"
+    },
+    {
+      "step": 80,
+      "elapsed_secs": 6767.8,
+      "type": "escalated_prompt",
+      "node_id": "524cda3632a64a12",
+      "detail": "escalated requirements for retrospect"
+    },
+    {
+      "step": 81,
+      "elapsed_secs": 6891.3,
+      "type": "repair_succeeded",
+      "node_id": "7f8d72bdc8444eba",
+      "detail": "repaired node 1198be2a2d2e48e8"
+    },
+    {
+      "step": 83,
+      "elapsed_secs": 6981.9,
+      "type": "repair_succeeded",
+      "node_id": "e0e9727288ed42ab",
+      "detail": "repaired node 08d1df9960694460"
+    },
+    {
+      "step": 84,
+      "elapsed_secs": 7052.4,
+      "type": "repair_succeeded",
+      "node_id": "dff8ef928ddf4704",
+      "detail": "repaired node b1f3c8c022894ca9"
+    }
+  ],
+  "top_solutions": [
+    {
+      "rank": 1,
+      "node_id": "1797a7c4b7e04755",
+      "score": 0.775862,
+      "branch_id": 7,
+      "kind": "refine",
+      "method_summary": "Data preprocessing: loads train/val/test CSVs, canonicalizes column names, maps ordinal categoricals (frequency, time, expiration, age, education, income) to numeric values, and fits vocabularies/medians/scalers on train only. Feature engineering: builds ~61 features including coupon-venue usage interactions, time-of-day plausibility, effort/distance proxies, urgency, driver profile, and coupon-conditioned interactions. Model architecture and training: a CouponNODE (stacked differentiable oblivious trees with soft feature selection and linear skip) trained with AdamW, cosine LR, entropy regularization, and early stopping, plus a 3-member LightGBM ensemble with categorical features; 5-fold stratified CV produces OOF predictions used to grid-search blend weight and threshold. Validation: out-of-fold accuracy on training data selects blend/threshold, then the held-out validation split is scored with accuracy.",
+      "has_artifacts": true
+    },
+    {
+      "rank": 2,
+      "node_id": "511bd1c75f7942ae",
+      "score": 0.774877,
+      "branch_id": 7,
+      "kind": "retrospect",
+      "method_summary": "Data preprocessing: loads train/val/test CSVs, canonicalizes column names, maps ordinal categoricals (frequency, time, expiration, age, education, income) to numeric values, and fits vocabularies/medians/scalers on train only. Feature engineering: builds context features (temperature, time-of-day cyclic encodings, expiration urgency), effort/distance proxies from toCoupon/direction flags, habitual venue usage, coupon one-hots, and rich coupon-affinity interaction features (matched usage, rank, gaps, and interactions with urgency/effort/time). Model architecture and training: a CouponNODE neural net of stacked soft oblivious-tree layers with entropy regularization plus a linear skip, trained per fold with AdamW, cosine LR, temperature annealing, and early stopping; alongside LightGBM models (global and per-coupon experts) with early stopping on inner splits. Validation: 5-fold stratified CV producing out-of-fold predictions, then a cross-fitted logistic-regression stacker over branch logits and coupon interactions, with a threshold tuned on OOF predictions and applied to the held-out validation set.",
+      "has_artifacts": true
+    },
+    {
+      "rank": 3,
+      "node_id": "892537f366a34423",
+      "score": 0.772906,
+      "branch_id": 2,
+      "kind": "retrospect",
+      "method_summary": "Data preprocessing: loads train/val/test CSVs, canonicalizes column names, and builds a dense numeric feature matrix via domain-knowledge encoders (frequency, age, education, income, time, expiration, temperature, gender, marital, coupon codes) plus one-hot blocks and interaction features; a stateful preprocessor (median imputation, standardization for numeric, raw integer codes for categorical) is fit on training rows only. Feature engineering: adds social-frequency aggregates, coupon-venue match features, distance/reach estimates, direction scores, and time/age/income interactions, plus a raw categorical block. Model architecture and training: a heterogeneous stack of 2x LightGBM, CatBoost (LGBM fallback), XGBoost (native categorical when available), ExtraTrees (one-hot view), a TabICL in-context teacher, and an MLP with categorical embeddings, each trained via 5-fold CV; OOF predictions are combined with simplex-constrained weights and a cross-fitted decision rule (threshold/rate/fixed). Validation: evaluated on the fixed held-out val.csv using accuracy, with the model package saved and reloaded for inference.",
+      "has_artifacts": true
+    },
+    {
+      "rank": 4,
+      "node_id": "99263c3d7e12416b",
+      "score": 0.772414,
+      "branch_id": 7,
+      "kind": "refine",
+      "method_summary": "Data preprocessing: loads train/val/test CSVs, canonicalizes column names, maps ordinal categoricals (frequency, time, expiration, age, education, income) to numeric values, fits occupation/marital vocabularies and medians on train only, and standardizes features with clipping. Feature engineering: builds context features (time-of-day sin/cos, expiration urgency), effort/cost proxies from distance and direction, habitual venue usage frequencies, coupon one-hots, and key interactions like coupon-venue usage match ratio, coupon x time plausibility, and coupon x effort. Model architecture and training: a CouponNODE stack of differentiable soft oblivious trees (soft feature selection + soft thresholds, entropy regularization) with a linear skip connection, trained with AdamW, cosine LR schedule, temperature annealing, and early stopping; in parallel a LightGBM classifier with categorical features and early stopping. Validation: 5-fold stratified CV producing OOF predictions, then a joint grid search over blend weight and threshold on OOF training predictions to pick the final ensemble and decision threshold, evaluated on the held-out validation split by accuracy.",
+      "has_artifacts": true
+    },
+    {
+      "rank": 5,
+      "node_id": "53dcc7a84f9448ea",
+      "score": 0.772414,
+      "branch_id": 7,
+      "kind": "retrospect",
+      "method_summary": "Data preprocessing: loads train/val/test CSVs, canonicalizes column names, maps ordinal categorical values (frequency, time, expiration, age, education, income) to numerics, and fits vocabularies/medians/scalers on train only. Feature engineering: builds context features (time-of-day sin/cos, expiration urgency), effort/distance proxies from toCoupon_GEQ and direction flags, habitual venue usage frequencies, coupon one-hots, and key interactions like matched_usage (coupon type vs. own venue usage), coupon x time-of-day, and coupon x effort. Model architecture: a CouponNODE neural net of stacked soft oblivious-tree layers (soft feature selection + soft thresholds, entropy regularization) with a linear skip connection, plus a LightGBM GBDT branch and per-coupon-key LightGBM expert models. Training: 5-fold stratified CV, each fold trains the NODE with cosine LR schedule and early stopping, a GBDT with early stopping, and coupon experts; out-of-fold predictions feed a logistic stacker whose threshold is tuned on OOF accuracy. Validation: accuracy on the held-out val split after stacking, with predictions written to CSV.",
+      "has_artifacts": true
+    },
+    {
+      "rank": 6,
+      "node_id": "53106e8682844bb3",
+      "score": 0.771921,
+      "branch_id": 2,
+      "kind": "retrospect",
+      "method_summary": "Data preprocessing: loads train/val/test CSVs, canonicalizes column names, and builds a dense numeric feature matrix with domain-knowledge encodings (frequency, age, education, income, time, expiration, temperature, gender, marital, coupon codes) plus one-hot blocks for coupon/marital/occupation and raw integer-coded categorical columns; a stateful preprocessor (median imputation, standardization for numeric, identity for categorical) is fit on training rows only. Feature engineering: adds social-frequency aggregates, coupon-venue match features, distance/reach estimates, direction score, and interaction terms (short-expiration x distance, age x income, time-of-day venue interactions). Model architecture and training: a fold-averaged heterogeneous stack of 2x LightGBM, CatBoost (or LGBM fallback), XGBoost (native categorical when available), ExtraTrees (one-hot view), a TabICL in-context teacher, and an MLP with per-categorical embeddings trained via AdamW with early stopping; simplex-constrained blend weights and a decision rule (threshold/rate/fixed) are learned from cross-fitted OOF predictions. Validation: 5-fold stratified CV for OOF stacking, with the final score computed on the fixed ./data/val.csv held-out file using accuracy.",
+      "has_artifacts": true
+    },
+    {
+      "rank": 7,
+      "node_id": "c016cb0ba99448c1",
+      "score": 0.771429,
+      "branch_id": 3,
+      "kind": "refine",
+      "method_summary": "Analysis: The base models are already near the ceiling of what three correlated GBMs can give (OOF 0.7625, val 0.7660); the remaining loss sits in the decision rule, not in the representation. The current rule is a global probability threshold plus five per-coupon thresholds fitted by grid search on ~1.5k OOF rows each, so it is noisy, is shrunk arbitrarily toward 0.5 for small groups, and cannot exploit the distance/time/expiration signals that clearly change the accept rate. Probabilities are ",
+      "has_artifacts": false
+    },
+    {
+      "rank": 8,
+      "node_id": "02b415cee70f4464",
+      "score": 0.771429,
+      "branch_id": 2,
+      "kind": "refine",
+      "method_summary": "Data preprocessing: loads train/val/test CSVs, canonicalizes column names, and builds a dense numeric feature matrix with domain-knowledge encodings (frequency, age, education, income, time, expiration, temperature, gender, marital, coupon codes) plus one-hot blocks and interaction features; a stateful preprocessor (median imputation, standardization for numeric, raw integer codes for categorical) is fit on training rows only. Feature engineering: adds social-frequency aggregates, coupon-venue match features, distance/reach estimates, direction scores, and time/age/income interactions, plus a raw categorical block for tree/embedding models. Model architecture and training: a StackEnsemble of 2x LightGBM, CatBoost (or LGBM fallback), XGBoost (native categorical when available), ExtraTrees (one-hot view), a TabICL in-context teacher, and an MLP with per-category embeddings, trained via stratified K-fold with fold-averaged predictions; blend weights are fit on OOF predictions via simplex-constrained log-loss minimization and a decision rule (threshold/rate/fixed) is selected by cross-fitting. Validation: evaluated on the fixed held-out val.csv using accuracy, with the model package saved and reloaded for inference.",
+      "has_artifacts": false
+    },
+    {
+      "rank": 9,
+      "node_id": "a82e99d6a4724f77",
+      "score": 0.771429,
+      "branch_id": 7,
+      "kind": "refine",
+      "method_summary": "Data preprocessing: loads train/val/test CSVs, canonicalizes column names, maps ordinal categoricals (frequency, time, expiration, age, education, income) to numeric values, fits occupation/marital vocabularies and medians on train only, standardizes features with clipping. Feature engineering: builds ~91 features including coupon-venue usage interactions, time-of-day plausibility, effort/distance proxies, urgency, and many coupon-conditioned interactions (income, children, temperature, direction, education). Model architecture and training: a CouponNODE stack of differentiable soft oblivious-tree layers with linear skip connection, trained per fold with AdamW, cosine LR, entropy regularization, and early stopping; plus a LightGBM branch with random hyperparameter search (18 trials) and a K=4 configs x S=2 seeds ensemble per fold. Validation: 5-fold stratified CV for OOF predictions, joint grid search over blend weight and threshold on OOF, then evaluated on the held-out validation split.",
+      "has_artifacts": false
+    },
+    {
+      "rank": 10,
+      "node_id": "ff4b7294c5dc4c8e",
+      "score": 0.771429,
+      "branch_id": 2,
+      "kind": "refine",
+      "method_summary": "Data preprocessing: loads train/val/test CSVs, normalizes column names, and applies domain-knowledge value encodings (frequency, age, education, income, time, expiration, temperature, gender, marital, coupon codes) with a stateful preprocessor fit on training rows only (medians, standardization, categorical cardinalities, missing codes, and a label-free PCA of venue preference profiles). Feature engineering: builds a dense numeric matrix with coded features, one-hot coupon/marital/occupation blocks, social-frequency aggregates, coupon-venue affinity features, distance/direction features, interaction terms, informative-missingness flags, raw categorical codes, and explicit cross-categorical interaction codes. Model architecture and training: a heterogeneous stack of 2x LightGBM, CatBoost (or LGBM fallback), XGBoost (native categorical when available), ExtraTrees, a TabICL in-context teacher, an MLP with per-categorical embeddings trained via AdamW with early stopping, and per-coupon CatBoost segment experts, combined via simplex-constrained log-loss weights (or a context-aware logistic meta-learner) with a cross-fitted decision threshold. Validation: 5-fold stratified cross-validation for OOF predictions, with blend weights and threshold fit on an inner split of training folds only, then evaluated on the fixed held-out val.csv using accuracy.",
+      "has_artifacts": false
+    },
+    {
+      "rank": 11,
+      "node_id": "25c0e138b95346e0",
+      "score": 0.770936,
+      "branch_id": 3,
+      "kind": "refine",
+      "method_summary": "Data preprocessing parses raw coupon CSV columns (age, time, expiration, frequency, income, education, occupation) into numeric features and fits occupation frequency/vocabulary maps on train only. Feature engineering builds 64 domain features including coupon-type indicators, expiration urgency, dining-out frequency aggregates, coupon-interest match, distance/direction features, demographics, and interaction terms. Model architecture trains LightGBM, XGBoost, and CatBoost across 10-fold stratified CV repeated over 3 seeds, averages fold probabilities, optimizes blend weights on OOF predictions, and fits an L2 logistic stacker on per-model OOF logits with nested-CV-tuned global and per-coupon thresholds. Validation uses the fixed provided val.csv split, reporting accuracy as the primary metric.",
+      "has_artifacts": false
+    },
+    {
+      "rank": 12,
+      "node_id": "56d6b7c6fd204474",
+      "score": 0.770443,
+      "branch_id": 2,
+      "kind": "retrospect",
+      "method_summary": "Data preprocessing: loads train/val/test CSVs, canonicalizes column names, and builds a dense numeric feature matrix via domain-knowledge encoders (frequency, age, education, income, time, expiration, temperature, gender, marital, coupon codes) plus one-hot coupon/marital/occupation blocks and interaction features; a stateful preprocessor (median imputation, standardization for numeric, raw integer codes for categorical) is fit on training rows only. Feature engineering: adds social-frequency aggregates, coupon-venue match features, distance/reach estimates, direction score, and time/age/income interactions, plus a raw categorical block. Model architecture and training: a heterogeneous stack of 2x LightGBM, CatBoost (or LGBM fallback), XGBoost (native categorical when available), ExtraTrees, a TabICL in-context teacher, and an MLP with per-category embeddings, each trained with 5-fold CV; blend weights are fit via simplex-constrained log-loss minimization on OOF predictions and a decision threshold is chosen by leave-one-fold-out cross-fitting. Validation: evaluated on the fixed held-out val.csv using accuracy, with the model package saved and reloaded for inference.",
+      "has_artifacts": false
+    },
+    {
+      "rank": 13,
+      "node_id": "2ea7f0ae291446a3",
+      "score": 0.767488,
+      "branch_id": 3,
+      "kind": "retrospect",
+      "method_summary": "Analysis: The stall is a variance problem, not a capacity problem: the base learners are all trees on the same hand-crafted 64-feature matrix, and every recent attempt added decision-layer complexity (10-fold, per-model-logit stacker, MLP) that raised OOF-fit but lowered held-out accuracy (0.7714 -> 0.7709 -> 0.7660), because blend weights and thresholds are selected by maximising *OOF accuracy*, a noisy step function on 8k rows. Two untried levers remain: (1) the representation — high-cardinali",
+      "has_artifacts": false
+    },
+    {
+      "rank": 14,
+      "node_id": "1ac9ee8d5f7942e5",
+      "score": 0.76601,
+      "branch_id": 3,
+      "kind": "refine",
+      "method_summary": "Data preprocessing parses raw coupon/consumer fields (age, time, expiration, frequency, income, education, occupation) into numeric features and fits occupation frequency/vocabulary maps on train only. Feature engineering builds 64 domain features including coupon-type indicators, interest-match, distance/direction, demographic, and interaction terms. Model architecture trains 5-fold stratified LightGBM and XGBoost (plus optional CatBoost) with early stopping, then blends fold-averaged probabilities using OOF-optimized weights. Validation uses the fixed provided val split for reporting, with hierarchical global+coupon-group thresholds fit on OOF predictions, and persists a full inference package.",
+      "has_artifacts": false
+    },
+    {
+      "rank": 15,
+      "node_id": "e4ccd415597349a3",
+      "score": 0.76601,
+      "branch_id": 3,
+      "kind": "retrospect",
+      "method_summary": "Data preprocessing parses raw coupon/age/time/income/frequency fields into numeric features and builds occupation frequency/vocabulary maps from training data. Feature engineering constructs 64 domain features including coupon-type indicators, expiration urgency, dining-out frequency aggregates, distance/direction features, demographic encodings, and interaction terms. Model architecture trains four base learners (LightGBM, XGBoost, CatBoost, and a PyTorch MLP with entity embeddings) across 5-fold x 3-repeat stratified CV, then blends them with OOF-optimized Dirichlet weights and applies a blend-logit logistic stacker with hierarchical per-coupon thresholds. Validation uses the fixed provided val.csv split, reporting accuracy as the primary metric.",
+      "has_artifacts": false
+    },
+    {
+      "rank": 16,
+      "node_id": "7b74775663f940bd",
+      "score": 0.764532,
+      "branch_id": 1,
+      "kind": "repair",
+      "method_summary": "Data preprocessing canonicalizes categorical strings, parses time/expiration into numeric features, and fits category vocabularies plus numeric scaling stats on train only. Feature engineering adds ordinal encodings, cyclic time features, distance/direction summaries, coupon-affinity features, and coupon-code interactions. The model is a tabular residual network with categorical embeddings, LayerNorm, GELU residual MLP blocks, and dropout, trained with AdamW, cosine schedule with warmup, label smoothing, mixup, and early stopping across 5 stratified folds; a LightGBM booster is trained per fold and blended with the NN using an OOF-searched weight, with thresholds calibrated on OOF predictions. Validation uses the dedicated val.csv split, reporting accuracy.",
+      "has_artifacts": false
+    },
+    {
+      "rank": 17,
+      "node_id": "dff8ef928ddf4704",
+      "score": 0.758128,
+      "branch_id": 6,
+      "kind": "repair",
+      "method_summary": "Data preprocessing: fills missing categorical values, coerces numeric columns, and builds count-based features from training data. Feature engineering: creates many interaction features combining coupon with demographics, timing, and distance, plus a distance sum. Model architecture: trains LightGBM and CatBoost classifiers with categorical feature handling across multiple seeds and stratified folds, then stacks their out-of-fold predictions with a logistic regression meta-model using logit features, one-hot encoded meta-categoricals, scaled numerics, and interactions. Validation: uses StratifiedKFold cross-validation for base models and evaluates the stacked model on a held-out val.csv, reporting accuracy.",
+      "has_artifacts": false
+    },
+    {
+      "rank": 18,
+      "node_id": "b1ce9f8ffac24c94",
+      "score": 0.754187,
+      "branch_id": 1,
+      "kind": "retrospect",
+      "method_summary": "Data preprocessing: parses raw CSVs, canonicalizes categoricals, engineers time/expiration/distance/interaction features, fits category vocabularies and numeric scaling stats on train only, and builds fold-safe smoothed target encodings. Model: a residual tabular network with categorical embeddings, LayerNorm, GELU residual MLP blocks, plus LightGBM (and attempted CatBoost) tree learners. Training: stratified K-fold with fold-averaged NN models, mixup, label smoothing, AdamW with warmup+cosine schedule, early stopping, and equal-weight blending of NN and tree probabilities. Validation: evaluated on the dedicated val.csv split using accuracy.",
+      "has_artifacts": false
+    },
+    {
+      "rank": 19,
+      "node_id": "5a28f8883f9a4ebe",
+      "score": 0.752709,
+      "branch_id": 1,
+      "kind": "repair",
+      "method_summary": "Data prep parses raw CSVs, canonicalizes categoricals, engineers time/expiration/distance/ordinal features, fits vocabularies and numeric scaling on train only, and creates stratified 5-fold splits. Model is a tabular residual network with categorical embeddings, numeric LayerNorm, residual MLP blocks, trained with AdamW, cosine schedule, label smoothing, mixup, and early stopping per fold. A LightGBM booster is trained per fold with inner-split early stopping, then blended with the NN using an OOF-searched weight shrunk toward 0.5. Per-coupon thresholds are calibrated on OOF predictions, and final predictions average fold models and apply thresholds on the official val/test splits.",
+      "has_artifacts": false
+    },
+    {
+      "rank": 20,
+      "node_id": "74ee330765b949cd",
+      "score": 0.752217,
+      "branch_id": 1,
+      "kind": "repair",
+      "method_summary": "Data preprocessing: canonicalizes categorical strings, parses time/expiration into numeric features, applies ordinal encodings for age/income/education/frequency, and builds distance/direction summaries; fits category vocabularies and numeric scaling stats on train only. Feature engineering: combines raw categoricals (embedded) with engineered numeric features (time sin/cos, expiration log, ordinal maps, distance scores). Model architecture and training: a tabular residual network with per-category embeddings, numeric LayerNorm, input projection, pre-norm GELU residual MLP blocks, and a linear head; trained with AdamW, warmup+cosine LR schedule, label smoothing, mixup, gradient clipping, and early stopping across 5 stratified folds. Validation: fold-averaged softmax probabilities are thresholded (global and optional per-coupon-group cut-offs calibrated on OOF predictions) and evaluated by accuracy on the dedicated val.csv split.",
+      "has_artifacts": false
+    }
+  ],
+  "ensemble": {
+    "available": false,
+    "primary_size": null,
+    "strategy": null,
+    "members": []
+  },
+  "final": {
+    "available": true,
+    "kind": "single",
+    "node_id": "1797a7c4b7e04755",
+    "method": "single",
+    "metric": "accuracy",
+    "encoding": "label",
+    "reason": "no ensemble beat the single best solution on both validation halves (the ensembles tied with it on the task metric; no second measure for this encoding)",
+    "validation": {
+      "rows": 2030,
+      "half_sizes": [
+        1015,
+        1015
+      ],
+      "single_full_score": 0.7758620689655172,
+      "single_half_scores": [
+        0.7655172413793103,
+        0.7862068965517242
+      ],
+      "members_considered": [
+        "1797a7c4b7e04755",
+        "511bd1c75f7942ae",
+        "892537f366a34423",
+        "99263c3d7e12416b",
+        "53dcc7a84f9448ea",
+        "53106e8682844bb3"
+      ],
+      "score": 0.7758620689655172
+    },
+    "members": [
+      {
+        "dir": "rank_01_1797a7c4b7e04755",
+        "rank": 1,
+        "node_id": "1797a7c4b7e04755",
+        "score": 0.775862,
+        "weight": 1.0
+      }
+    ],
+    "candidates": [
+      {
+        "method": "top2",
+        "weights": [
+          0.5,
+          0.5,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "half_scores": [
+          0.7655172413793103,
+          0.7862068965517242
+        ],
+        "full_score": 0.7758620689655172,
+        "accepted": false,
+        "half_verdicts": [
+          null,
+          null
+        ]
+      },
+      {
+        "method": "top3",
+        "weights": [
+          0.333333,
+          0.333333,
+          0.333333,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "half_scores": [
+          0.7694581280788177,
+          0.7862068965517242
+        ],
+        "full_score": 0.777832512315271,
+        "accepted": false,
+        "half_verdicts": [
+          "metric",
+          null
+        ]
+      },
+      {
+        "method": "top4",
+        "weights": [
+          0.25,
+          0.25,
+          0.25,
+          0.25,
+          0.0,
+          0.0
+        ],
+        "half_scores": [
+          0.7645320197044335,
+          0.7891625615763547
+        ],
+        "full_score": 0.776847290640394,
+        "accepted": false,
+        "half_verdicts": [
+          null,
+          "metric"
+        ]
+      },
+      {
+        "method": "top6",
+        "weights": [
+          0.166667,
+          0.166667,
+          0.166667,
+          0.166667,
+          0.166667,
+          0.166667
+        ],
+        "half_scores": [
+          0.767487684729064,
+          0.7852216748768472
+        ],
+        "full_score": 0.7763546798029557,
+        "accepted": false,
+        "half_verdicts": [
+          "metric",
+          null
+        ]
+      },
+      {
+        "method": "greedy",
+        "weights": [
+          0.142857,
+          0.285714,
+          0.285714,
+          0.142857,
+          0.0,
+          0.142857
+        ],
+        "half_scores": [
+          0.7605911330049261,
+          0.787192118226601
+        ],
+        "full_score": 0.7793103448275862,
+        "accepted": false,
+        "half_verdicts": [
+          null,
+          "metric"
+        ]
+      }
+    ],
+    "metric_identification": {
+      "matched": 6,
+      "checked": 6,
+      "reason": "ok",
+      "per_metric": {
+        "accuracy": 6,
+        "balanced_accuracy": 0,
+        "f1_macro": 0,
+        "f1_weighted": 6,
+        "f1_binary": 0,
+        "precision_macro": 6,
+        "recall_macro": 0,
+        "mcc": 0,
+        "kappa": 0,
+        "kappa_linear": 0,
+        "kappa_quadratic": 0
+      }
+    }
+  },
+  "failures": {
+    "failed_nodes": 21,
+    "by_reason": {
+      "reported_error": 15,
+      "runtime_error": 1,
+      "review_unresolved": 4,
+      "content_error": 1
+    },
+    "all_reasons": {
+      "reported_error": 15,
+      "runtime_error": 16,
+      "no_score": 11,
+      "no_predictions": 11,
+      "review_unresolved": 4,
+      "content_error": 1
+    },
+    "examples": {
+      "reported_error": {
+        "node_id": "38ccbe32e45141a9",
+        "summary": "The smoke run failed during training with a RuntimeError: 'one of the variables needed for gradient computation has been modified by an inplace operation' on a CUDA LongTensor during loss.backward(). The error stems from an in-place clamp_ operation on the categorical index tensor inside the model's",
+        "all_reasons": [
+          "reported_error",
+          "runtime_error",
+          "no_score",
+          "no_predictions"
+        ]
+      },
+      "runtime_error": {
+        "node_id": "037f58599ffc4cb7",
+        "summary": "The run completed successfully, training 5 fold models on CUDA in about 187 seconds and reporting a validation accuracy of 0.752217. Out-of-fold accuracy at threshold 0.5 was 0.7417, and threshold tuning found no beneficial per-group adjustments (0 groups tuned). The continuation verifier noted it d",
+        "all_reasons": [
+          "runtime_error"
+        ]
+      },
+      "review_unresolved": {
+        "node_id": "b1f3c8c022894ca9",
+        "summary": "review call failed: structured output failed for role reviewer: a revise verdict requires complete patch blocks with unique matching SEARCH lines",
+        "all_reasons": [
+          "review_unresolved"
+        ]
+      },
+      "content_error": {
+        "node_id": "eb1ee795859a4491",
+        "summary": "CONTENT_ERROR: column 'label': the value '0' makes up 100.0% of all predictions. Every prediction must come from real model inference: read each test sample, apply the same preprocessing as in training, pass it through the trained model, and use its output as the prediction.",
+        "all_reasons": [
+          "content_error"
+        ]
+      }
+    }
+  },
+  "control": {
+    "controller": "adaptive",
+    "rules": {
+      "cost_cap": "enforce"
+    },
+    "admission_denials": 26111,
+    "censored_operations": 73,
+    "cost_cap": {
+      "limit": 20.0,
+      "warn_limit": 19.0,
+      "stop_on_warning": true,
+      "currency": "CNY",
+      "rate_to_cap_currency": 1.0,
+      "events": {},
+      "cost_curve": [
+        {
+          "nodes": 1,
+          "elapsed_secs": 315.1,
+          "cost": 0.805704,
+          "best_score": null
+        },
+        {
+          "nodes": 2,
+          "elapsed_secs": 489.6,
+          "cost": 1.136322,
+          "best_score": 0.752217
+        },
+        {
+          "nodes": 3,
+          "elapsed_secs": 522.2,
+          "cost": 1.245462,
+          "best_score": 0.764039
+        },
+        {
+          "nodes": 4,
+          "elapsed_secs": 697.4,
+          "cost": 1.415025,
+          "best_score": 0.764039
+        },
+        {
+          "nodes": 5,
+          "elapsed_secs": 791.4,
+          "cost": 1.597918,
+          "best_score": 0.764039
+        },
+        {
+          "nodes": 6,
+          "elapsed_secs": 849.9,
+          "cost": 1.847676,
+          "best_score": 0.764039
+        },
+        {
+          "nodes": 7,
+          "elapsed_secs": 862.9,
+          "cost": 1.884781,
+          "best_score": 0.76601
+        },
+        {
+          "nodes": 8,
+          "elapsed_secs": 868.5,
+          "cost": 1.896231,
+          "best_score": 0.766502
+        },
+        {
+          "nodes": 9,
+          "elapsed_secs": 1042.0,
+          "cost": 2.242908,
+          "best_score": 0.766502
+        },
+        {
+          "nodes": 10,
+          "elapsed_secs": 1084.0,
+          "cost": 2.242908,
+          "best_score": 0.766502
+        },
+        {
+          "nodes": 11,
+          "elapsed_secs": 1113.9,
+          "cost": 2.242908,
+          "best_score": 0.766502
+        },
+        {
+          "nodes": 12,
+          "elapsed_secs": 1203.4,
+          "cost": 2.242908,
+          "best_score": 0.766502
+        },
+        {
+          "nodes": 13,
+          "elapsed_secs": 1380.6,
+          "cost": 2.361313,
+          "best_score": 0.766502
+        },
+        {
+          "nodes": 14,
+          "elapsed_secs": 1597.4,
+          "cost": 2.632525,
+          "best_score": 0.766502
+        },
+        {
+          "nodes": 15,
+          "elapsed_secs": 1673.6,
+          "cost": 2.816634,
+          "best_score": 0.766502
+        },
+        {
+          "nodes": 16,
+          "elapsed_secs": 1674.6,
+          "cost": 2.830379,
+          "best_score": 0.766995
+        },
+        {
+          "nodes": 17,
+          "elapsed_secs": 1726.7,
+          "cost": 2.900102,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 18,
+          "elapsed_secs": 1797.2,
+          "cost": 2.959141,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 19,
+          "elapsed_secs": 1946.5,
+          "cost": 3.430625,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 20,
+          "elapsed_secs": 1950.0,
+          "cost": 3.449221,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 21,
+          "elapsed_secs": 2049.7,
+          "cost": 3.760504,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 22,
+          "elapsed_secs": 2129.4,
+          "cost": 3.760504,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 23,
+          "elapsed_secs": 2149.5,
+          "cost": 3.760504,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 24,
+          "elapsed_secs": 2295.1,
+          "cost": 3.93802,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 25,
+          "elapsed_secs": 2330.5,
+          "cost": 4.02033,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 26,
+          "elapsed_secs": 2490.8,
+          "cost": 4.296844,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 27,
+          "elapsed_secs": 2524.2,
+          "cost": 4.305375,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 28,
+          "elapsed_secs": 2722.5,
+          "cost": 4.638224,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 29,
+          "elapsed_secs": 2820.0,
+          "cost": 4.791869,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 30,
+          "elapsed_secs": 2991.5,
+          "cost": 5.284361,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 31,
+          "elapsed_secs": 3103.0,
+          "cost": 5.769028,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 32,
+          "elapsed_secs": 3304.3,
+          "cost": 6.473482,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 33,
+          "elapsed_secs": 3325.4,
+          "cost": 6.49546,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 34,
+          "elapsed_secs": 3432.0,
+          "cost": 6.957287,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 35,
+          "elapsed_secs": 3456.8,
+          "cost": 7.009335,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 36,
+          "elapsed_secs": 3483.1,
+          "cost": 7.116712,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 37,
+          "elapsed_secs": 3630.5,
+          "cost": 7.599378,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 38,
+          "elapsed_secs": 3635.0,
+          "cost": 7.611737,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 39,
+          "elapsed_secs": 3657.7,
+          "cost": 7.669556,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 40,
+          "elapsed_secs": 3776.5,
+          "cost": 7.79302,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 41,
+          "elapsed_secs": 3890.2,
+          "cost": 7.924792,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 42,
+          "elapsed_secs": 3950.9,
+          "cost": 8.077139,
+          "best_score": 0.771429
+        },
+        {
+          "nodes": 43,
+          "elapsed_secs": 4039.2,
+          "cost": 8.340159,
+          "best_score": 0.772414
+        },
+        {
+          "nodes": 44,
+          "elapsed_secs": 4042.6,
+          "cost": 8.361764,
+          "best_score": 0.772414
+        },
+        {
+          "nodes": 45,
+          "elapsed_secs": 4155.2,
+          "cost": 8.915038,
+          "best_score": 0.772414
+        },
+        {
+          "nodes": 46,
+          "elapsed_secs": 4336.4,
+          "cost": 9.496693,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 48,
+          "elapsed_secs": 4406.8,
+          "cost": 9.683974,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 48,
+          "elapsed_secs": 4406.8,
+          "cost": 9.683974,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 49,
+          "elapsed_secs": 4626.4,
+          "cost": 10.221249,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 50,
+          "elapsed_secs": 4637.2,
+          "cost": 10.247543,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 51,
+          "elapsed_secs": 4672.3,
+          "cost": 10.304616,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 52,
+          "elapsed_secs": 4716.9,
+          "cost": 10.580322,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 53,
+          "elapsed_secs": 4932.3,
+          "cost": 10.978852,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 54,
+          "elapsed_secs": 4997.0,
+          "cost": 11.221457,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 55,
+          "elapsed_secs": 5030.8,
+          "cost": 11.283084,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 56,
+          "elapsed_secs": 5279.8,
+          "cost": 11.98834,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 57,
+          "elapsed_secs": 5424.4,
+          "cost": 12.400208,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 58,
+          "elapsed_secs": 5426.3,
+          "cost": 12.427958,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 59,
+          "elapsed_secs": 5482.2,
+          "cost": 12.458051,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 60,
+          "elapsed_secs": 5488.9,
+          "cost": 12.623948,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 61,
+          "elapsed_secs": 5611.8,
+          "cost": 13.066177,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 62,
+          "elapsed_secs": 5628.7,
+          "cost": 13.187645,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 63,
+          "elapsed_secs": 5645.7,
+          "cost": 13.21405,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 64,
+          "elapsed_secs": 5724.0,
+          "cost": 13.540446,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 65,
+          "elapsed_secs": 5971.6,
+          "cost": 14.309104,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 66,
+          "elapsed_secs": 6030.3,
+          "cost": 14.494178,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 67,
+          "elapsed_secs": 6103.8,
+          "cost": 14.685668,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 68,
+          "elapsed_secs": 6134.8,
+          "cost": 14.800875,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 69,
+          "elapsed_secs": 6247.0,
+          "cost": 15.330875,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 70,
+          "elapsed_secs": 6334.8,
+          "cost": 15.461806,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 71,
+          "elapsed_secs": 6371.0,
+          "cost": 15.516681,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 72,
+          "elapsed_secs": 6378.3,
+          "cost": 15.557682,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 73,
+          "elapsed_secs": 6483.8,
+          "cost": 15.918547,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 74,
+          "elapsed_secs": 6540.6,
+          "cost": 16.116916,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 75,
+          "elapsed_secs": 6552.0,
+          "cost": 16.150893,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 76,
+          "elapsed_secs": 6669.4,
+          "cost": 16.508331,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 77,
+          "elapsed_secs": 6688.2,
+          "cost": 16.548518,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 78,
+          "elapsed_secs": 6707.9,
+          "cost": 16.566972,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 79,
+          "elapsed_secs": 6742.1,
+          "cost": 16.736199,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 80,
+          "elapsed_secs": 6820.0,
+          "cost": 17.10537,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 81,
+          "elapsed_secs": 6891.9,
+          "cost": 17.263151,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 82,
+          "elapsed_secs": 6937.4,
+          "cost": 17.291489,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 83,
+          "elapsed_secs": 6982.3,
+          "cost": 17.353123,
+          "best_score": 0.775862
+        },
+        {
+          "nodes": 84,
+          "elapsed_secs": 7052.7,
+          "cost": 17.400121,
+          "best_score": 0.775862
+        }
+      ]
+    }
+  },
+  "diagnostics": {
+    "throughput": {
+      "nodes": 84,
+      "nodes_per_hour": 42.87,
+      "mean_step_seconds": 258.9,
+      "median_step_seconds": 204.0,
+      "median_script_seconds": 85.0,
+      "slot_utilization": 0.771
+    },
+    "selection_modes": {
+      "initial": 3,
+      "adaptive": 161
+    },
+    "selection_modes_after_switch_start": {},
+    "chain_share": 0.0,
+    "chains_left_for_elite": 0,
+    "chains_left_for_synthesis": 0,
+    "dispatch_reasons": {
+      "root_has_capacity": 3,
+      "recover an unrecovered root branch with a diagnosed failure": 2,
+      "continue a verified checkpoint without regenerating code": 5,
+      "change the parent's method; compare with unchanged-code continuation": 38,
+      "test a different root approach": 2,
+      "wait_for_pending": 3634,
+      "recover an untested branch with a diagnosed failure": 19,
+      "test a revised hypothesis using the branch trajectory": 42,
+      "combine distinct successful branches on a global plateau": 2,
+      "try a method from another branch": 51,
+      "no_deliverable_action": 1
+    },
+    "operators": {
+      "draft": 4,
+      "refine": 30,
+      "repair": 11,
+      "retrospect": 33,
+      "borrow": 0,
+      "synthesis": 1,
+      "promote": 5
+    },
+    "not_triggered": {
+      "elite_pick": "0 steps started after the exploit phase began (progress >= 0.5); none drew elite_pick"
+    },
+    "synthesis_checks": {},
+    "attempts_since_branch_best": {
+      "1": 3,
+      "2": 3,
+      "3": 9,
+      "4": null,
+      "5": null,
+      "6": 0,
+      "7": 14
+    },
+    "effective_branches": {
+      "window": 10,
+      "series": [
+        1.0,
+        1.0,
+        1.89,
+        1.755,
+        1.649,
+        1.569,
+        1.819,
+        2.46,
+        2.705,
+        2.586,
+        2.586,
+        2.586,
+        2.23,
+        2.455,
+        2.455,
+        2.569,
+        2.569,
+        2.455,
+        2.455,
+        2.8,
+        2.8,
+        2.872,
+        2.872,
+        2.971,
+        2.971,
+        2.971,
+        3.596,
+        3.389,
+        3.389,
+        2.971,
+        2.561,
+        2.561,
+        1.895,
+        1.384,
+        1.384,
+        1.384,
+        1.0,
+        1.384,
+        1.384,
+        1.649,
+        1.649,
+        1.649,
+        1.842,
+        2.455,
+        2.455,
+        2.569,
+        2.872,
+        2.8,
+        2.971,
+        2.8,
+        2.971,
+        2.971,
+        2.872,
+        2.872,
+        2.971,
+        2.872,
+        2.8,
+        2.8,
+        2.586,
+        2.8,
+        2.586,
+        2.23,
+        2.23,
+        1.842,
+        1.842,
+        1.96,
+        2.0,
+        2.0,
+        1.96,
+        2.569,
+        2.455,
+        2.23,
+        2.23,
+        2.23,
+        2.586,
+        2.586,
+        2.8,
+        2.455,
+        3.216,
+        2.971,
+        3.216,
+        3.596,
+        3.789,
+        4.745
+      ],
+      "mean_first_half": 2.245,
+      "mean_second_half": 2.657
+    },
+    "smoke_runs": {
+      "failed": 11,
+      "passed": 63,
+      "none": 5,
+      "timed_out": 1
+    },
+    "validation_files": {
+      "ok": 63
+    },
+    "explore_weight_now": 1.0
+  },
+  "resources": {
+    "llm": {
+      "calls": 402,
+      "failed_calls": 46,
+      "prompt_tokens": 8115133,
+      "completion_tokens": 2321247,
+      "reasoning_tokens": 1345166,
+      "cost": 17.400121,
+      "unknown_usage": 18,
+      "currency": "CNY",
+      "by_agent": {
+        "desc_cleaner": {
+          "calls": 1,
+          "failed_calls": 0,
+          "prompt_tokens": 480,
+          "completion_tokens": 347,
+          "reasoning_tokens": 0,
+          "cost": 0.001868,
+          "unknown_usage": 0
+        },
+        "draft_writer.data_prep": {
+          "calls": 4,
+          "failed_calls": 0,
+          "prompt_tokens": 24034,
+          "completion_tokens": 79495,
+          "reasoning_tokens": 59640,
+          "cost": 0.342014,
+          "unknown_usage": 0
+        },
+        "draft_writer.model_def": {
+          "calls": 4,
+          "failed_calls": 0,
+          "prompt_tokens": 43873,
+          "completion_tokens": 34462,
+          "reasoning_tokens": 25456,
+          "cost": 0.181721,
+          "unknown_usage": 0
+        },
+        "draft_writer.train_eval": {
+          "calls": 5,
+          "failed_calls": 1,
+          "prompt_tokens": 53159,
+          "completion_tokens": 83754,
+          "reasoning_tokens": 66686,
+          "cost": 0.388175,
+          "unknown_usage": 1
+        },
+        "draft_integrator": {
+          "calls": 4,
+          "failed_calls": 0,
+          "prompt_tokens": 69579,
+          "completion_tokens": 71231,
+          "reasoning_tokens": 29291,
+          "cost": 0.354503,
+          "unknown_usage": 0
+        },
+        "reviewer": {
+          "calls": 93,
+          "failed_calls": 31,
+          "prompt_tokens": 1706552,
+          "completion_tokens": 608004,
+          "reasoning_tokens": 576363,
+          "cost": 4.138568,
+          "unknown_usage": 4
+        },
+        "result_reader": {
+          "calls": 72,
+          "failed_calls": 3,
+          "prompt_tokens": 1288049,
+          "completion_tokens": 21453,
+          "reasoning_tokens": 0,
+          "cost": 1.373861,
+          "unknown_usage": 3
+        },
+        "repair_coder": {
+          "calls": 14,
+          "failed_calls": 0,
+          "prompt_tokens": 259729,
+          "completion_tokens": 11420,
+          "reasoning_tokens": 0,
+          "cost": 0.305409,
+          "unknown_usage": 0
+        },
+        "planner.structured": {
+          "calls": 81,
+          "failed_calls": 6,
+          "prompt_tokens": 1864145,
+          "completion_tokens": 398585,
+          "reasoning_tokens": 340049,
+          "cost": 3.458485,
+          "unknown_usage": 5
+        },
+        "patch_coder": {
+          "calls": 109,
+          "failed_calls": 5,
+          "prompt_tokens": 2430445,
+          "completion_tokens": 480526,
+          "reasoning_tokens": 0,
+          "cost": 4.352549,
+          "unknown_usage": 5
+        },
+        "script_coder": {
+          "calls": 15,
+          "failed_calls": 0,
+          "prompt_tokens": 375088,
+          "completion_tokens": 531970,
+          "reasoning_tokens": 247681,
+          "cost": 2.502968,
+          "unknown_usage": 0
+        }
+      },
+      "by_model": {
+        "deepseek-v4.1-flash": {
+          "calls": 402,
+          "failed_calls": 46,
+          "prompt_tokens": 8115133,
+          "completion_tokens": 2321247,
+          "reasoning_tokens": 1345166,
+          "cost": 17.400121,
+          "unknown_usage": 18
+        }
+      }
+    },
+    "embedding": {
+      "calls": 87,
+      "tokens": 62675,
+      "cost": 0.0,
+      "currency": "CNY"
+    },
+    "exec": {
+      "num_runs": 80,
+      "num_timeouts": 0,
+      "total_script_seconds": 9878.4
+    }
+  }
+}

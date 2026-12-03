@@ -1,0 +1,35 @@
+{
+  "adapter": {
+    "version": "0.3.1",
+    "source_sha256": "0a3e84c43dd7816988b06a8882c08c9c7109b8d00d6d1b903079f0d0379dd831",
+    "source_hash_definition": "SHA-256 of sorted relative paths and file SHA-256 values: superagent_adapter/**/*.py and pyproject.toml when present"
+  },
+  "core": {
+    "source": "real_core",
+    "status": "found",
+    "origin": "/home/zhangyuming/course_project/Super_agent_core/core/superagent",
+    "run_origin": "/home/zhangyuming/course_project/Super_agent_core/core/superagent/run.py",
+    "message": "Static source entry found; imports and dependencies are not validated.",
+    "run_sha256": "bec73a6780c7dceb1ec858c3c142fdea558004b6e1f27b096e8eec7af7489e06",
+    "source_sha256": "de077b2d6c469008249d3ab5b3c5d4657e41314db89f41c0be1602c34e12e235",
+    "version": null,
+    "source_hash_definition": "SHA-256 of sorted relative paths and file SHA-256 values: superagent/**/*.py, superagent/**/*.yaml, superagent/**/*.yml"
+  },
+  "python": {
+    "executable": "/home/zhangyuming/course_project/MLEvolve/env_superagent/bin/python",
+    "version": "3.12.14",
+    "platform": "Linux-5.15.0-139-generic-x86_64-with-glibc2.31"
+  },
+  "distributions": {
+    "numpy": "1.26.4",
+    "superagent": null
+  },
+  "config_sha256": "1c4f6f80b68f258997477d60796d29c9a379addffa61cf5da3d5959a9aa35ebf",
+  "model": null,
+  "limitations": [
+    "Static source discovery does not validate imports or dependencies.",
+    "This snapshot is not a complete environment lock."
+  ],
+  "captured_at": "2026-12-02T08:24:09.727628+00:00",
+  "phase": "before_core_launch"
+}

@@ -1,0 +1,23 @@
+{
+  "interface_version": "1.1",
+  "status": "success",
+  "stop_reason": "no_deliverable_action",
+  "started_at": "2026-12-02T11:44:47+08:00",
+  "updated_at": "2026-12-02T16:38:32+08:00",
+  "elapsed_secs": 17625.5,
+  "higher_is_better": true,
+  "direction_source": "cli",
+  "num_nodes": 125,
+  "num_ok_nodes": 81,
+  "num_branches": 5,
+  "best_node_id": "f21f77ad71274e43",
+  "best_score": 0.821277,
+  "best_has_artifacts": true,
+  "ensemble_available": false,
+  "final_available": true,
+  "final_kind": "single",
+  "final_method": "single",
+  "final_metric": "accuracy",
+  "final_validation_score": 0.8212765957446808,
+  "error": null
+}

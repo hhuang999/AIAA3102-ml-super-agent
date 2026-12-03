@@ -1,0 +1,47 @@
+{
+  "ready": true,
+  "checks": [
+    {
+      "name": "inputs",
+      "ok": true,
+      "message": "Input manifests and hashes verified."
+    },
+    {
+      "name": "run_path",
+      "ok": true,
+      "message": "Run path must be new and disjoint from task and private directories."
+    },
+    {
+      "name": "run_ancestor",
+      "ok": true,
+      "message": "An existing writable directory ancestor is required; no directory was created."
+    },
+    {
+      "name": "config",
+      "ok": true,
+      "message": "Configuration is readable and hashed; its contents and schema were not checked."
+    },
+    {
+      "name": "python",
+      "ok": true,
+      "message": "Current Python must be version 3.11 or newer with an executable interpreter."
+    },
+    {
+      "name": "core",
+      "ok": true,
+      "message": "Static source entry found; imports and dependencies are not validated."
+    }
+  ],
+  "warnings": [
+    "Writable access is a static check and does not guarantee a later write will succeed.",
+    "Static discovery does not validate imports, dependencies, model access, or execution."
+  ],
+  "core_info": {
+    "source": "real_core",
+    "status": "found",
+    "origin": "/home/zhangyuming/course_project/Super_agent_core/core/superagent",
+    "run_origin": "/home/zhangyuming/course_project/Super_agent_core/core/superagent/run.py",
+    "message": "Static source entry found; imports and dependencies are not validated."
+  },
+  "config_sha256": "1c4f6f80b68f258997477d60796d29c9a379addffa61cf5da3d5959a9aa35ebf"
+}

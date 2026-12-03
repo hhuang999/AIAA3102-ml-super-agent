@@ -1,0 +1,278 @@
+run:
+  time_limit_seconds: 604800
+  max_steps: 500
+  seed: 42
+  finalize_reserve_seconds: 300
+  idle_backoff_seconds: 5
+  late_start_guard: 1.5
+resources:
+  num_gpus: 4
+  num_cpus: 32
+  parallel: 4
+execution:
+  script_timeout_seconds: 1800
+  draft_launch_stagger_seconds: 10
+  keep_artifacts_top_k: 5
+  smoke_run: true
+  smoke_timeout_seconds: 180
+verification:
+  runner: legacy
+  timeout_seconds: 300
+llm:
+  base_url: https://amr-link.open-design.ai/v1
+  api_key_env: DEEPSEEK_AMR_API_KEY
+  currency: CNY
+  generation:
+    model: deepseek-v4.1-flash
+    thinking: enabled
+    reasoning_effort: high
+    temperature: 1.0
+    max_output_tokens: 32768
+    cached_input_price_per_million: 1.0
+    input_price_per_million: 1.0
+    output_price_per_million: 4.0
+  judgement:
+    model: deepseek-v4.1-flash
+    thinking: disabled
+    reasoning_effort: high
+    temperature: 0.0
+    max_output_tokens: 8192
+    cached_input_price_per_million: 1.0
+    input_price_per_million: 1.0
+    output_price_per_million: 4.0
+  request_timeout_seconds: 1200
+  max_in_flight: 0
+  request_limits:
+    connect_seconds: 10.0
+    pool_seconds: 30.0
+    read_idle_seconds: 60.0
+    model_idle_seconds: 180.0
+    short_attempt_seconds: 120.0
+    plan_review_attempt_seconds: 300.0
+    code_attempt_seconds: 900.0
+  stream: true
+  operation_extra_sends: 2
+  operation_rate_limit_retries: 8
+  max_context_tokens: 1000000
+  role_policy:
+    desc_cleaner:
+      max_output_tokens: 2048
+    direction_judge:
+      max_output_tokens: 512
+    planner.structured:
+      reasoning_effort: low
+      max_output_tokens: 16384
+    planner.free:
+      max_output_tokens: 32768
+    patch_coder:
+      reasoning_effort: low
+      max_output_tokens: 32768
+      recovery_max_output_tokens: 65536
+      thinking: disabled
+    repair_coder:
+      reasoning_effort: low
+      max_output_tokens: 32768
+      recovery_max_output_tokens: 65536
+      thinking: disabled
+    script_coder:
+      max_output_tokens: 65536
+      recovery_max_output_tokens: 131072
+    draft_writer.data_prep:
+      reasoning_effort: low
+      max_output_tokens: 32768
+    draft_writer.model_def:
+      reasoning_effort: low
+      max_output_tokens: 32768
+    draft_writer.train_eval:
+      max_output_tokens: 32768
+    draft_integrator:
+      max_output_tokens: 65536
+    reviewer:
+      max_output_tokens: 8192
+      recovery_max_output_tokens: 16384
+    result_reader:
+      max_output_tokens: 4096
+    leak_checker:
+      thinking: enabled
+      reasoning_effort: high
+      max_output_tokens: 16384
+    format_fixer:
+      max_output_tokens: 2048
+  api_max_retries: 1
+  api_retry_delay_seconds: 3
+  json_max_attempts: 2
+  lower_effort_on_truncation: true
+search:
+  local_recipes: true
+  initial_drafts: 3
+  concurrent_initial_drafts: true
+  max_drafts: 5
+  max_refinements_per_node: 3
+  max_repairs_per_node: 1
+  elite_max_children: 10
+  min_gain: 0.0001
+  max_no_gain: 3
+  chain_soft_switch: true
+  reward_mode: per_step
+  repair_return_depth: 3
+  max_repair_depth: 20
+  explore:
+    switch_start: 0.5
+    switch_end: 0.7
+    min_weight: 0.2
+  elite:
+    early_k: 5
+    early_per_branch: 3
+    late_k: 3
+    late_per_branch: 2
+  uct:
+    c_init: 1.414
+    c_min: 0.5
+    decay_per_step: 0.01
+    phase_ratios:
+    - 0.3
+    - 0.7
+  forced_return:
+    mid_start: 0.4
+    mid_every: 3
+    late_start: 0.8
+    late_prob: 0.5
+    recent_window: 4
+  top_list_size: 20
+  top_per_branch: 5
+plateau:
+  enabled: true
+  branch_window: 3
+  elite_branch_window: 6
+  global_window: 4
+  count_failed_attempts: true
+operators:
+  retrospect:
+    enabled: true
+    max_steps: 10
+    min_steps: 2
+  borrow:
+    enabled: true
+    start_fraction: 0.0
+    probability: 0.3
+    per_branch: 2
+    max_refs: 5
+  synthesis:
+    enabled: true
+    max_count: 2
+    window:
+    - 0.0
+    - 1.0
+    min_branches: 2
+    min_ok_per_branch: 2
+    trigger_on_stagnation: true
+    time_factor: 1.0
+  escalation:
+    ok_since_best: 2
+    all_since_best: 5
+codegen:
+  staged_drafting: true
+  patch_mode: true
+  patch_max_attempts: 3
+  extract_max_attempts: 3
+review:
+  sensitive_effort: low
+  mode: risk
+  enabled: true
+  max_attempts: 3
+validation_rule:
+  split_seed: 42
+  validation_fraction: 0.2
+assessment:
+  score_tolerance: 1.0e-06
+  constant_ratio_threshold: 0.95
+  leak_check:
+    enabled: true
+    high_threshold: 0.999
+    low_threshold: 1.0e-06
+    jump_ratio: 0.2
+output_trim:
+  threshold: 5100
+  keep_each_side: 2500
+profiler:
+  max_preview_chars: 6000
+  min_image_files: 20
+  text_min_mean_chars: 30
+  text_min_unique_ratio: 0.5
+experience:
+  enabled: true
+  vector:
+    enabled: true
+    backend: local
+    model: Qwen/Qwen3-Embedding-0.6B
+    device: cpu
+  planning: evidence
+  min_similarity: 0.35
+  keyword_weight: 0.5
+  rrf_k: 60
+  candidates_per_list: 50
+  refine_top_k: 2
+  repair_top_k: 2
+pretrained:
+  mode: catalog
+  local_dir: /home/zhangyuming/course_project/Super_agent_core/core/pretrained_cache
+  hub_endpoint: ''
+  forbidden_patterns:
+  - from_pretrained(
+  - pretrained=True
+  - pretrained = True
+  - torch.hub.load
+  - hf_hub_download
+  - snapshot_download
+  - 'hf-hub:'
+  - 'hf_hub:'
+  - SentenceTransformer(
+  - Weights.DEFAULT
+  - Weights.IMAGENET
+  - weights="IMAGENET
+  - weights='IMAGENET
+  - weights="DEFAULT"
+  - weights='DEFAULT'
+  - TabICLClassifier
+  - TabPFNClassifier
+ensemble:
+  enabled: true
+  primary_size: 3
+  max_candidates: 6
+final:
+  enabled: true
+  allow_ensemble: true
+  min_validation_rows: 50
+  member_overlap: 0.9
+  min_gain: 0.0001
+  greedy_rounds: 20
+  tie_break: true
+  tie_break_min_gain: 0.001
+  small_validation_rows: 200
+control:
+  adaptive:
+    shadow: false
+    admission_quantile: 0.8
+    initial_script_seconds: 600
+    initial_other_seconds: 180
+    initial_operation_cost: 0.1
+    max_rung: 3
+    explore_every: 4
+  controller: adaptive
+  time_allocation:
+    mode: enforce
+    target_nodes: 60
+    min_script_seconds: 300
+    tail_min_script_seconds: 120
+    llm_seconds_prior: 180
+    recent_steps: 8
+  cost_cap:
+    mode: enforce
+    limit: 20.0
+    currency: CNY
+    rate_to_cap_currency: 1.0
+    warn_fraction: 0.95
+    stop_on_warning: true
+  resources:
+    mode: enforce
+    min_cpus_per_script: 2

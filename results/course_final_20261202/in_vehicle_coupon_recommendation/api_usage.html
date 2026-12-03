@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="300">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SuperAgent · core</title>
+<style>
+  :root { color-scheme: dark; --ink:#f4f7fb; --muted:#93a3b8; --line:rgba(255,255,255,.09); }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body {
+    margin:0; min-height:100vh; color:var(--ink); font:15px/1.5 "Segoe UI","PingFang SC","Noto Sans SC",sans-serif;
+    background:radial-gradient(1200px 700px at 12% -10%, #1b2a4a 0%, #0b1220 55%, #070a12 100%);
+    -webkit-font-smoothing:antialiased;
+  }
+  body::before {
+    content:""; position:fixed; inset:-20%; z-index:0; pointer-events:none;
+    background:
+      radial-gradient(420px 420px at 18% 22%, rgba(255,77,109,.22), transparent 62%),
+      radial-gradient(460px 460px at 82% 12%, rgba(78,205,196,.20), transparent 62%),
+      radial-gradient(520px 520px at 68% 88%, rgba(139,92,246,.20), transparent 62%);
+    filter:blur(10px); animation:drift 26s ease-in-out infinite alternate;
+  }
+  @keyframes drift { from { transform:translate3d(-2%,-1%,0) scale(1); } to { transform:translate3d(3%,2%,0) scale(1.08); } }
+  .wrap { position:relative; z-index:1; max-width:1140px; margin:0 auto; padding:30px 20px 84px; }
+  header.bar { display:flex; justify-content:space-between; align-items:flex-end; gap:18px; flex-wrap:wrap; margin-bottom:20px; }
+  h1 { font-size:clamp(24px,3.1vw,34px); letter-spacing:-.035em; margin:0; font-weight:750;
+       background:linear-gradient(92deg,#fff 10%,#9fd8ff 52%,#ffb3c7 92%);
+       -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .sub, .note { color:var(--muted); margin:7px 0 0; font-size:13px; }
+  .note { margin-top:18px; }
+  .actions { display:flex; gap:9px; align-items:center; flex-wrap:wrap; }
+  select, button.reload { border-radius:14px; padding:10px 15px; font:inherit; backdrop-filter:blur(10px); }
+  select { border:1px solid var(--line); background:rgba(255,255,255,.06); color:var(--ink); max-width:min(430px,74vw); }
+  select option { background:#121a2b; color:var(--ink); }
+  button.reload { border:0; cursor:pointer; color:#0a1020; font-weight:700;
+    background:linear-gradient(96deg,#4ecdc4,#7dd3fc 55%,#c084fc); box-shadow:0 8px 24px rgba(78,205,196,.28);
+    transition:transform .18s ease, box-shadow .18s ease; }
+  button.reload:hover { transform:translateY(-2px); box-shadow:0 12px 30px rgba(124,196,255,.38); }
+  button.reload:active { transform:translateY(0) scale(.98); }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:14px; }
+  .stat, .card {
+    border:1px solid var(--line); border-radius:22px; background:linear-gradient(160deg,rgba(255,255,255,.085),rgba(255,255,255,.025));
+    box-shadow:0 18px 44px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  .stat { padding:17px 19px; position:relative; overflow:hidden; }
+  .stat::after { content:""; position:absolute; inset:auto -20% -60% auto; width:150px; height:150px;
+    background:radial-gradient(circle,rgba(124,196,255,.24),transparent 70%); }
+  .stat .k { color:var(--muted); font-size:12.5px; letter-spacing:.02em; }
+  .stat .v { font-size:clamp(22px,2.6vw,30px); margin-top:5px; font-variant-numeric:tabular-nums; letter-spacing:-.03em; font-weight:700; }
+  .stat .h { color:var(--muted); font-size:12px; margin-top:3px; }
+  .grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.05fr); gap:14px; }
+  .card { padding:20px; }
+  .card h2 { font-size:14px; margin:0 0 14px; font-weight:650; letter-spacing:.03em; text-transform:uppercase; color:#b9c8dc; }
+  .stage { display:grid; place-items:center; padding:6px 0 2px; }
+  .stage svg { max-width:100%; height:auto; overflow:visible; filter:drop-shadow(0 22px 30px rgba(0,0,0,.42)); }
+  .slice { transform-box:fill-box; transform-origin:center; animation:rise .85s cubic-bezier(.22,1.1,.36,1) both; cursor:pointer;
+           transition:opacity .2s ease, filter .2s ease; }
+  .slice:hover { filter:brightness(1.14) saturate(1.1); }
+  .slice text { paint-order:stroke; stroke:rgba(6,10,18,.42); stroke-width:2.4px; }
+  @keyframes rise { from { opacity:0; transform:translateY(26px) scale(.94); } to { opacity:1; transform:none; } }
+  .legend { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+  .legend li { display:flex; align-items:center; gap:9px; font-size:13px; color:var(--muted); }
+  .legend b { color:var(--ink); font-weight:650; }
+  .sw { width:11px; height:11px; border-radius:4px; flex:none; box-shadow:0 0 0 3px rgba(255,255,255,.05); }
+  .bars { display:grid; gap:10px; }
+  .bar { display:grid; grid-template-columns:minmax(92px,150px) minmax(0,1fr) auto; gap:11px; align-items:center; font-size:13px; }
+  .bar > span:first-child { color:#cfdcec; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .track { height:12px; border-radius:999px; background:rgba(255,255,255,.07); overflow:hidden; }
+  .fill { display:block; height:100%; border-radius:999px; width:0; animation:grow 1.05s cubic-bezier(.22,1,.36,1) forwards;
+          background-image:linear-gradient(90deg,rgba(255,255,255,.32),rgba(255,255,255,0)); background-blend-mode:overlay; }
+  @keyframes grow { to { width:var(--w); } }
+  .num { font-variant-numeric:tabular-nums; color:#9fb0c6; white-space:nowrap; }
+  .empty { color:var(--muted); margin:8px 0 0; }
+  .cols { display:flex; align-items:flex-end; gap:8px; height:150px; padding-top:6px; }
+  .col { flex:1; min-width:0; display:flex; flex-direction:column; justify-content:flex-end; gap:6px; text-align:center; }
+  .col .stem { border-radius:10px 10px 4px 4px; height:0; animation:growY 1s cubic-bezier(.22,1,.36,1) forwards;
+               background:linear-gradient(180deg,#7dd3fc,#4ecdc4 55%,#3b82f6); box-shadow:0 0 18px rgba(78,205,196,.28); }
+  @keyframes growY { to { height:var(--h); } }
+  .col .cap { font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .col .val { font-size:11px; color:#cfe0f2; font-variant-numeric:tabular-nums; }
+  @media (max-width:900px) { .stats { grid-template-columns:repeat(2,1fr); } .grid { grid-template-columns:1fr; } }
+  @media (max-width:560px) { .stats { grid-template-columns:1fr; } .bar { grid-template-columns:1fr auto; } .bar .track { grid-column:1/-1; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="bar"><div><h1>SuperAgent · core</h1><p class="sub">the heaviest part is <b>补丁改进</b> with 2,910,971 tokens (27.9%) 每 5 分钟自动更新，也可以马上刷新。</p></div><div class="actions"><button class="reload" type="button" onclick="location.reload()">立即刷新</button></div></header>
+<section class="stats">
+  <div class="stat"><div class="k">settled cost</div><div class="v">¥ 15.87</div><div class="h">off-peak card</div></div>
+  <div class="stat"><div class="k">total tokens</div><div class="v">10.44M</div><div class="h">10,436,380</div></div>
+  <div class="stat"><div class="k">calls</div><div class="v">402</div><div class="h">about 26.0k each</div></div>
+  <div class="stat"><div class="k">cache hits</div><div class="v">19%</div><div class="h">of prompt tokens</div></div>
+</section>
+<section class="grid">
+  <article class="card">
+    <h2>token mix</h2>
+    <div class="stage"><svg viewBox='0 0 420 320' role='img' aria-label='usage composition'><defs><linearGradient id='gloss' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#ffffff' stop-opacity='.55'/><stop offset='1' stop-color='#ffffff' stop-opacity='0'/></linearGradient></defs><path d='M 93.90 209.40 A 149.10 83.50 0 0 1 51.98 151.35 L 51.98 181.35 A 149.10 83.50 0 0 0 93.90 239.40 Z' fill='#2a706b'/><path d='M 367.34 152.96 A 149.10 83.50 0 0 1 111.06 211.00 L 111.06 241.00 A 149.10 83.50 0 0 0 367.34 182.96 Z' fill='#8c2a3b'/><g class='slice' style='animation-delay:140ms'><path d='M 205.94 146.54 L 85.36 97.43 A 149.10 83.50 0 0 1 205.94 63.04 Z' fill='#a3e635' stroke='rgba(6,10,18,.45)' stroke-width='1.4'/><path d='M 205.94 146.54 L 85.36 97.43 A 149.10 83.50 0 0 1 205.94 63.04 Z' fill='url(#gloss)' opacity='.35'/><text x='163.3' y='99.7' text-anchor='middle' font-size='12' font-weight='700' fill='#0b1017'>缓存</text><text x='163.3' y='112.7' text-anchor='middle' font-size='11.5' font-weight='700' fill='#0b1017' opacity='.78'>15.0%</text></g><g class='slice' style='animation-delay:70ms'><path d='M 201.08 151.35 L 93.90 209.40 A 149.10 83.50 0 0 1 80.49 102.24 Z' fill='#4ecdc4' stroke='rgba(6,10,18,.45)' stroke-width='1.4'/><path d='M 201.08 151.35 L 93.90 209.40 A 149.10 83.50 0 0 1 80.49 102.24 Z' fill='url(#gloss)' opacity='.35'/><text x='107.4' y='155.0' text-anchor='middle' font-size='12' font-weight='700' fill='#0b1017'>输出</text><text x='107.4' y='168.0' text-anchor='middle' font-size='11.5' font-weight='700' fill='#0b1017' opacity='.78'>22.2%</text></g><g class='slice' style='animation-delay:0ms'><path d='M 218.24 152.96 L 218.24 69.46 A 149.10 83.50 0 1 1 111.06 211.00 Z' fill='#ff4d6d' stroke='rgba(6,10,18,.45)' stroke-width='1.4'/><path d='M 218.24 152.96 L 218.24 69.46 A 149.10 83.50 0 1 1 111.06 211.00 Z' fill='url(#gloss)' opacity='.35'/><text x='304.7' y='173.5' text-anchor='middle' font-size='12' font-weight='700' fill='#0b1017'>输入</text><text x='304.7' y='186.5' text-anchor='middle' font-size='11.5' font-weight='700' fill='#0b1017' opacity='.78'>62.8%</text></g></svg></div>
+    <ul class='legend'><li><i class='sw' style='background:#ff4d6d'></i><span><b>输入</b> 6.55M · 62.8%</span></li><li><i class='sw' style='background:#4ecdc4'></i><span><b>输出</b> 2.32M · 22.2%</span></li><li><i class='sw' style='background:#a3e635'></i><span><b>缓存</b> 1.56M · 15.0%</span></li></ul>
+  </article>
+  <article class="card">
+    <h2>heaviest part</h2>
+    <div class='bars'><div class='bar'><span title='补丁改进'>补丁改进</span><span class='track'><i class='fill' style='--w:100.00%;background:#ff4d6d;animation-delay:0ms'></i></span><span class='num'>2.91M</span></div><div class='bar'><span title='代码评审'>代码评审</span><span class='track'><i class='fill' style='--w:79.51%;background:#ff8c42;animation-delay:60ms'></i></span><span class='num'>2.31M</span></div><div class='bar'><span title='规划（结构化）'>规划（结构化）</span><span class='track'><i class='fill' style='--w:77.73%;background:#ffc93c;animation-delay:120ms'></i></span><span class='num'>2.26M</span></div><div class='bar'><span title='结果读取'>结果读取</span><span class='track'><i class='fill' style='--w:44.99%;background:#4ecdc4;animation-delay:180ms'></i></span><span class='num'>1.31M</span></div><div class='bar'><span title='整段重写'>整段重写</span><span class='track'><i class='fill' style='--w:31.16%;background:#3b82f6;animation-delay:240ms'></i></span><span class='num'>907.1k</span></div><div class='bar'><span title='修复'>修复</span><span class='track'><i class='fill' style='--w:9.31%;background:#8b5cf6;animation-delay:300ms'></i></span><span class='num'>271.1k</span></div><div class='bar'><span title='初稿整合'>初稿整合</span><span class='track'><i class='fill' style='--w:4.84%;background:#ec4899;animation-delay:360ms'></i></span><span class='num'>140.8k</span></div><div class='bar'><span title='初稿·训练'>初稿·训练</span><span class='track'><i class='fill' style='--w:4.70%;background:#14b8a6;animation-delay:420ms'></i></span><span class='num'>136.9k</span></div><div class='bar'><span title='初稿·数据'>初稿·数据</span><span class='track'><i class='fill' style='--w:3.56%;background:#f97316;animation-delay:480ms'></i></span><span class='num'>103.5k</span></div><div class='bar'><span title='初稿·模型'>初稿·模型</span><span class='track'><i class='fill' style='--w:2.69%;background:#a3e635;animation-delay:540ms'></i></span><span class='num'>78.3k</span></div><div class='bar'><span title='描述清洗'>描述清洗</span><span class='track'><i class='fill' style='--w:1.50%;background:#ff4d6d;animation-delay:600ms'></i></span><span class='num'>827</span></div></div>
+  </article>
+</section>
+<section class="card" style="margin-top:14px">
+  <h2>per hour (from the first call)</h2>
+  <div class='cols'><div class='col' title='第1小时 · 0–1h · 12-02 16:24起 · 4.23M'><span class='val'>4.23M</span><span class='stem' style='--h:76.3px;animation-delay:0ms;background:linear-gradient(180deg,#61fff5,#4ecdc4 55%,#368f89)'></span><span class='cap'>第1小时</span></div><div class='col' title='第2小时 · 1–2h · 12-02 17:24起 · 6.21M'><span class='val'>6.21M</span><span class='stem' style='--h:112.0px;animation-delay:60ms;background:linear-gradient(180deg,#61fff5,#4ecdc4 55%,#368f89)'></span><span class='cap'>第2小时</span></div></div>
+</section>
+<p class="note">reasoning tokens are already inside output. Flash off-peak: input 1 / cache 0.02 / output 4 RMB per
+million tokens. Updated 2026-12-02 18:21:42 CST.</p>
+
+</div>
+</body>
+</html>

@@ -149,6 +149,13 @@ def rank_proposals(snapshot, drafts, config, maximize):
         add(draft, "supplied_baseline" if draft.source == "supplied" else "distinct_root_hypothesis",
             -1 if draft.source == "supplied" else 2)
 
+    deliverable_branches = {r.get("branch_id") for r in facts if r.get("deliverable")}
+    branch_repairs: dict[Any, int] = {}
+    for r in facts:
+        if r.get("action") == "repair" and r.get("status") != "cancelled":
+            bid = r.get("branch_id")
+            branch_repairs[bid] = branch_repairs.get(bid, 0) + 1
+
     for row in facts:
         parent = row.get("node_id")
         if not parent or not row.get("source_sha256"):
@@ -169,17 +176,26 @@ def rank_proposals(snapshot, drafts, config, maximize):
             valuable = snapshot.incumbent is None or row.get("score") is not None and direction * (row["score"] - snapshot.incumbent) > 0
             repairs_all = sum(r["action"] == "repair" for r in branch_children)
             repairs = sum(r["action"] == "repair" for r in non_cancelled)
-            if row["action"] == "repair" and not row["score_verified"]:
+            unrecovered_root = (
+                not row["score_verified"]
+                and row.get("source") == "generated"
+                and row.get("branch_id") not in deliverable_branches
+                and row.get("action") in ("draft", "repair")
+            )
+            max_root_repairs = 2 if int(search["max_repairs_per_node"]) > 0 else 0
+            if row["action"] == "repair" and not row["score_verified"] and not (
+                unrecovered_root and not non_cancelled and branch_repairs.get(row.get("branch_id"), 0) < max_root_repairs
+            ):
                 continue
             if repairs < search["max_repairs_per_node"] and valuable:
                 if row["score_verified"] and parent == snapshot.repairable:
                     propose("repair", "repair isolated inference using the retained verified-score model", 0, target="predict_only", slot=repairs_all)
                 elif not row["score_verified"] and snapshot.incumbent is None:
                     propose("repair", "repair the observed training or scoring failure", slot=repairs_all)
-            elif (not row["score_verified"] and snapshot.incumbent is not None
-                  and row.get("action") == "draft" and row.get("source") == "generated"
-                  and repairs < 1):
-                propose("repair", "repair a failed generated draft hypothesis once", 2, slot=repairs_all)
+            elif (unrecovered_root and snapshot.incumbent is not None
+                  and not non_cancelled
+                  and branch_repairs.get(row.get("branch_id"), 0) < max_root_repairs):
+                propose("repair", "recover a failed generated root branch hypothesis", 1, slot=repairs_all)
             continue
         if len(non_cancelled) >= search["max_refinements_per_node"]:
             continue
@@ -509,18 +525,36 @@ class AdaptiveController(Controller):
                 1.3,
             )
         rank = {n.id: i for i, n in enumerate(tree.sorted_ok())}
+        ok_branches = {n.branch_id for n in tree.nodes[1:] if n.ok}
+        nf_branch_repairs: dict[Any, int] = {}
+        for x in tree.nodes[1:]:
+            if x.kind == "repair":
+                nf_branch_repairs[x.branch_id] = nf_branch_repairs.get(x.branch_id, 0) + 1
+        max_root_repairs_nf = 2 if int(cfg["search"]["max_repairs_per_node"]) > 0 else 0
         for n in tree.nodes[1:]:
             if n.dead_end:
                 continue
             children = n.children
             if n.is_failed:
                 if not children and not n.pending_children:
-                    add(
-                        n,
-                        "repair",
-                        "recover an untested branch with a diagnosed failure",
-                        0.45,
-                    )
+                    if (
+                        n.branch_id not in ok_branches
+                        and n.kind in ("draft", "repair")
+                        and nf_branch_repairs.get(n.branch_id, 0) < max_root_repairs_nf
+                    ):
+                        add(
+                            n,
+                            "repair",
+                            "recover an unrecovered root branch with a diagnosed failure",
+                            1.15,
+                        )
+                    else:
+                        add(
+                            n,
+                            "repair",
+                            "recover an untested branch with a diagnosed failure",
+                            0.45,
+                        )
                 continue
             if not n.ok:
                 continue

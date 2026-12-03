@@ -19,6 +19,12 @@ import pandas as pd
 
 VAL_PRED_NAME = "val_predictions.csv"
 VAL_LABEL_NAME = "val_labels.csv"
+VAL_PROB_NAME = "val_probabilities.csv"
+DEDUP_MIN_ROWS = 20
+DEDUP_MIN_OVERLAP = 0.9
+DEDUP_LABEL_AGREE = 0.995
+DEDUP_PROB_MAD = 0.005
+DEDUP_NUMERIC_REL_MAD = 1e-3
 MIN_VAL_ROWS = 2
 ABS_TOLERANCE = 1e-4
 REL_TOLERANCE = 0.01
@@ -352,3 +358,148 @@ def identify_metric(
         return Identification(None, enc, max_hits, len(usable),
                               f"no metric of the library reproduces at least {needed} of {len(usable)} reported scores", per)
     return Identification(best_valid[1], enc, best_valid[2], len(usable), "ok", per)
+
+
+# --------------------------------------------------------------------------- validation prediction deduplication
+
+@dataclass(frozen=True)
+class PredSignature:
+    """Compact validation-prediction signature used for modality-agnostic clone deduplication."""
+    ids: tuple[str, ...]
+    index: dict[str, int]
+    pred_cols: tuple[str, ...]
+    discrete: bool
+    labels: np.ndarray | None
+    numeric: np.ndarray | None
+    prob_classes: tuple[str, ...] | None = None
+    probs: np.ndarray | None = None
+
+
+def _load_val_prob_matrix(
+    out_dir: Path,
+    id_col: str,
+    ids: tuple[str, ...],
+) -> tuple[tuple[str, ...] | None, np.ndarray | None]:
+    vp = Path(out_dir) / VAL_PROB_NAME
+    if not vp.is_file():
+        return None, None
+    try:
+        vdf = _read(vp)
+    except Exception:  # noqa: BLE001
+        return None, None
+    if len(vdf.columns) < 3 or str(vdf.columns[0]) != id_col:
+        return None, None
+    v_map = {_canon(str(c)): str(c) for c in vdf.columns[1:]}
+    if len(v_map) != len(vdf.columns) - 1:
+        return None, None
+    v_ids = vdf.iloc[:, 0].astype(str).str.strip()
+    if v_ids.duplicated().any():
+        return None, None
+    v_indexed = vdf.copy()
+    v_indexed.index = v_ids
+    if not set(ids).issubset(set(v_indexed.index)):
+        return None, None
+    classes = tuple(sorted(v_map.keys()))
+    try:
+        arr = v_indexed.loc[list(ids), [v_map[c] for c in classes]].apply(
+            lambda c: pd.to_numeric(c.str.strip(), errors="raise")
+        ).to_numpy(dtype=np.float64)
+    except Exception:  # noqa: BLE001
+        return None, None
+    if not np.isfinite(arr).all() or (arr < -1e-3).any() or (arr > 1.0 + 1e-3).any():
+        return None, None
+    rsum = arr.sum(axis=1)
+    if not np.allclose(rsum, 1.0, atol=0.05):
+        return None, None
+    clean = np.clip(arr, 0.0, 1.0)
+    denom = clean.sum(axis=1, keepdims=True)
+    clean = clean / np.where(denom > 0, denom, 1.0)
+    return classes, clean
+
+
+def load_pred_signature(out_dir: Path) -> PredSignature | None:
+    """Load a node's validation prediction signature from ``out_dir``, or None if unavailable/too small."""
+    pp = Path(out_dir) / VAL_PRED_NAME
+    if not pp.is_file():
+        return None
+    try:
+        df = _read(pp)
+    except Exception:  # noqa: BLE001
+        return None
+    if len(df.columns) < 2 or len(df) < DEDUP_MIN_ROWS:
+        return None
+    id_series = df.iloc[:, 0].astype(str).str.strip()
+    if id_series.duplicated().any():
+        return None
+    ids = tuple(id_series.tolist())
+    index = {rid: i for i, rid in enumerate(ids)}
+    id_col = str(df.columns[0])
+    pred_cols = tuple(str(c) for c in df.columns[1:])
+    body = df.iloc[:, 1:]
+    num = _numeric(body)
+    is_discrete = (
+        num is None
+        or not np.isfinite(num).all()
+        or (num.shape[1] == 1 and bool(np.all(num == np.floor(num))) and len(np.unique(num)) <= 50)
+    )
+    if is_discrete:
+        if len(pred_cols) == 1:
+            labels = np.array([_canon(v) for v in body.iloc[:, 0].tolist()], dtype=object)
+        else:
+            labels = np.array(
+                [tuple(_canon(v) for v in row) for row in body.itertuples(index=False, name=None)],
+                dtype=object,
+            )
+        prob_classes, probs = _load_val_prob_matrix(out_dir, id_col, ids)
+        return PredSignature(ids, index, pred_cols, True, labels, None, prob_classes, probs)
+    assert num is not None
+    return PredSignature(ids, index, pred_cols, False, None, num.astype(np.float64, copy=False))
+
+
+def is_duplicate_signature(kept: PredSignature | None, cand: PredSignature | None) -> bool:
+    """Return True when ``cand`` produces near-identical validation predictions to higher-ranked ``kept``."""
+    if kept is None or cand is None:
+        return False
+    if kept.pred_cols != cand.pred_cols or kept.discrete != cand.discrete:
+        return False
+    if kept.ids == cand.ids:
+        n_shared = len(kept.ids)
+        if n_shared < DEDUP_MIN_ROWS:
+            return False
+        idx_a: slice | np.ndarray = slice(None)
+        idx_b: slice | np.ndarray = slice(None)
+    else:
+        a_pos: list[int] = []
+        b_pos: list[int] = []
+        b_index = cand.index
+        for i, rid in enumerate(kept.ids):
+            j = b_index.get(rid)
+            if j is not None:
+                a_pos.append(i)
+                b_pos.append(j)
+        n_shared = len(a_pos)
+        if n_shared < DEDUP_MIN_ROWS or n_shared < DEDUP_MIN_OVERLAP * min(len(kept.ids), len(cand.ids)):
+            return False
+        idx_a = np.asarray(a_pos, dtype=np.intp)
+        idx_b = np.asarray(b_pos, dtype=np.intp)
+
+    if kept.discrete:
+        assert kept.labels is not None and cand.labels is not None
+        agree = float(np.mean(kept.labels[idx_a] == cand.labels[idx_b]))
+        if agree < DEDUP_LABEL_AGREE:
+            return False
+        if kept.probs is not None and cand.probs is not None and kept.prob_classes == cand.prob_classes:
+            prob_mad = float(np.mean(np.abs(kept.probs[idx_a] - cand.probs[idx_b])))
+            return prob_mad < DEDUP_PROB_MAD
+        if kept.probs is None and cand.probs is not None:
+            return False
+        return True
+
+    assert kept.numeric is not None and cand.numeric is not None
+    a_num = kept.numeric[idx_a]
+    b_num = cand.numeric[idx_b]
+    mad = float(np.mean(np.abs(a_num - b_num)))
+    scale = max(float(np.std(a_num)), float(np.std(b_num)))
+    if scale <= 1e-12:
+        return mad <= 1e-6
+    return mad <= DEDUP_NUMERIC_REL_MAD * scale

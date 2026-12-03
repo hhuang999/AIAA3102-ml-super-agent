@@ -82,7 +82,8 @@ def smoke_mode_rule(seconds: float) -> str:
 
 
 GPU_HABITS = """
-- Mixed precision: prefer bf16 autocast (torch.autocast("cuda", dtype=torch.bfloat16)) when torch.cuda.is_bf16_supported() is true; fp16 needs a GradScaler. Keep the model weights in float32 under autocast and do not call .half() on a model or its heads. If the loss becomes NaN, train in float32.
+- Master weights & mixed precision: ALWAYS cast loaded HuggingFace pretrained backbones to float32 immediately after from_pretrained() (e.g. model = AutoModel.from_pretrained(...).float()), because transformers>=5 preserves float16/bfloat16 checkpoint dtypes by default and causes Half/Float dtype crashes or NaN losses. For DeBERTa-v3 models, train in pure float32 (disable both fp16 and bf16 autocast, never call .half()). For other backbones, you may use bf16 autocast over float32 master weights when torch.cuda.is_bf16_supported() is true; if any non-finite loss appears, train in pure float32.
+- Backbone integrity: never silently fall back from a planned pretrained neural backbone to TF-IDF or a linear baseline when model loading fails; raise the loading error clearly so repair can fix the model path or dtype.
 - GPU memory: start with a moderate batch size; on a CUDA out-of-memory error lower the batch size and use gradient accumulation. Before training another model in the same script, release the previous one (del model; torch.cuda.empty_cache())."""
 
 

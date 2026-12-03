@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol
+from urllib.parse import urlsplit
 
 from ..billing import UsageLedger
 from ..errors import LLMUnavailableError, StructuredOutputError
@@ -145,6 +146,13 @@ def _status_for_error(exc: BaseException) -> str:
     return "transport_error"
 
 
+def _needs_compat_thinking_disable(base_url: str) -> bool:
+    host = (urlsplit(base_url).hostname or "").lower()
+    if not host or host == "api.deepseek.com" or host.endswith(".invalid") or host in ("localhost", "127.0.0.1", "::1"):
+        return False
+    return True
+
+
 class OpenAITransport:
     """Sends chat completion requests to an OpenAI-compatible endpoint."""
 
@@ -154,6 +162,7 @@ class OpenAITransport:
 
         t = float(timeout)
         ht = httpx.Timeout(t, connect=min(10.0, t), pool=min(30.0, t))
+        self._base_url = str(base_url)
         self._client = OpenAI(base_url=base_url, api_key=api_key, timeout=ht, max_retries=0)
         self._active_lock = threading.Lock()
         self._active_streams: set[Any] = set()
@@ -185,6 +194,9 @@ class OpenAITransport:
         extra: dict[str, Any] = {"thinking": {"type": "enabled" if request["thinking"] else "disabled"}}
         if request["thinking"] and request.get("reasoning_effort"):
             extra["reasoning_effort"] = request["reasoning_effort"]
+        elif not request["thinking"] and _needs_compat_thinking_disable(self._base_url):
+            extra["reasoning_effort"] = "none"
+            extra["chat_template_kwargs"] = {"enable_thinking": False}
         kwargs["extra_body"] = extra
         if request.get("json_mode"):
             kwargs["response_format"] = {"type": "json_object"}
